@@ -1,3 +1,4 @@
+
 """Sécurité et autorisations de la plateforme BizPilot."""
 
 from fastapi import Depends, HTTPException, status
@@ -19,22 +20,24 @@ def get_current_super_admin(
 ) -> Utilisateur:
     """Autorise uniquement les utilisateurs ayant le rôle SUPER_ADMIN."""
 
-    role = db.scalar(
+    role_super_admin = db.scalar(
         select(RolePlateforme.id)
         .join(
             RolePlateformeUtilisateur,
-            RolePlateformeUtilisateur.role_plateforme_id == RolePlateforme.id,
+            RolePlateformeUtilisateur.role_plateforme_id
+            == RolePlateforme.id,
         )
         .where(
             RolePlateformeUtilisateur.utilisateur_id == current_user.id,
             RolePlateforme.nom == "SUPER_ADMIN",
         )
+        .limit(1)
     )
 
-    if role is None:
+    if role_super_admin is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Accès réservé au Super Administrateur",
+            detail="Accès réservé au Super Administrateur.",
         )
 
     return current_user

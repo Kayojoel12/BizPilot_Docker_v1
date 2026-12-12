@@ -1,7 +1,7 @@
-
 """Modèle SQLAlchemy du journal d'audit BizPilot."""
 
 from sqlalchemy import (
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
@@ -32,21 +32,23 @@ class JournalAudit(Base):
     acteur_utilisateur_id = Column(
         UUID(as_uuid=True),
         ForeignKey("utilisateurs.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    acteur_type = Column(
+        String(20),
         nullable=False,
+        server_default=text("'UTILISATEUR'"),
     )
 
     action = Column(String(120), nullable=False)
     type_entite = Column(String(80), nullable=False)
     entite_id = Column(UUID(as_uuid=True), nullable=True)
 
-    # État de l'entité avant et après l'opération
     ancienne_valeur = Column(JSONB, nullable=True)
     nouvelle_valeur = Column(JSONB, nullable=True)
-
-    # Informations complémentaires sur l'opération
     details = Column(JSONB, nullable=True)
 
-    # Adresse IP de l'acteur, IPv4 ou IPv6
     adresse_ip = Column(String(45), nullable=True)
 
     cree_le = Column(
@@ -57,4 +59,22 @@ class JournalAudit(Base):
 
     __table_args__ = (
         Index("idx_audit_entreprise_date", "entreprise_id", "cree_le"),
+        CheckConstraint(
+            """
+            (
+                acteur_type = 'UTILISATEUR'
+                AND acteur_utilisateur_id IS NOT NULL
+            )
+            OR
+            (
+                acteur_type = 'SYSTEME'
+                AND acteur_utilisateur_id IS NULL
+            )
+            """,
+            name="ck_journal_audit_acteur_coherent",
+        ),
+        CheckConstraint(
+            "acteur_type IN ('UTILISATEUR', 'SYSTEME')",
+            name="ck_journal_audit_acteur_type",
+        ),
     )

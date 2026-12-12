@@ -1,4 +1,3 @@
-
 """Service centralisé de journalisation des opérations BizPilot."""
 
 from datetime import date, datetime
@@ -11,7 +10,6 @@ from sqlalchemy.orm import Session
 from app.models.audit import JournalAudit
 
 
-# Champs et clés sensibles qui ne doivent jamais être journalisés.
 CHAMPS_SENSIBLES = {
     "password",
     "mot_de_passe",
@@ -25,6 +23,8 @@ CHAMPS_SENSIBLES = {
     "api_key",
     "cle_secrete",
 }
+
+TYPES_ACTEUR = {"UTILISATEUR", "SYSTEME"}
 
 
 def securiser_donnees(donnees):
@@ -69,7 +69,7 @@ def securiser_donnees(donnees):
 
 def enregistrer_audit(
     db: Session,
-    acteur_utilisateur_id: UUID,
+    acteur_utilisateur_id: UUID | None,
     action: str,
     type_entite: str,
     entite_id: UUID | None = None,
@@ -78,16 +78,31 @@ def enregistrer_audit(
     nouvelle_valeur: dict | None = None,
     details: dict | None = None,
     adresse_ip: str | None = None,
+    acteur_type: str = "UTILISATEUR",
 ):
     """
     Prépare une entrée d'audit dans la transaction SQLAlchemy courante.
 
-    Ne fait volontairement ni commit ni rollback :
-    l'appelant contrôle la transaction métier et son audit ensemble.
+    UTILISATEUR : un identifiant utilisateur est obligatoire.
+    SYSTEME : aucun identifiant utilisateur ne doit être fourni.
+
+    Ne fait volontairement ni commit ni rollback.
     """
 
-    if not acteur_utilisateur_id:
-        raise ValueError("L'identifiant de l'acteur est obligatoire.")
+    acteur_type = acteur_type.strip().upper()
+
+    if acteur_type not in TYPES_ACTEUR:
+        raise ValueError("Type d'acteur invalide.")
+
+    if acteur_type == "UTILISATEUR" and not acteur_utilisateur_id:
+        raise ValueError(
+            "L'identifiant de l'acteur utilisateur est obligatoire."
+        )
+
+    if acteur_type == "SYSTEME" and acteur_utilisateur_id is not None:
+        raise ValueError(
+            "Un acteur SYSTEME ne doit pas avoir d'identifiant utilisateur."
+        )
 
     if not action or not action.strip():
         raise ValueError("L'action d'audit est obligatoire.")
@@ -104,6 +119,7 @@ def enregistrer_audit(
     entree = JournalAudit(
         entreprise_id=entreprise_id,
         acteur_utilisateur_id=acteur_utilisateur_id,
+        acteur_type=acteur_type,
         action=action.strip(),
         type_entite=type_entite.strip(),
         entite_id=entite_id,

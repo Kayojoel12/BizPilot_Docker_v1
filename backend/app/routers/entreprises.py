@@ -54,6 +54,8 @@ def creer_entreprise(
             adresse=donnees.adresse,
             telephone=donnees.telephone,
             devise=donnees.devise,
+            pays=donnees.pays,
+            fuseau_horaire=donnees.fuseau_horaire,
         )
 
         db.add(entreprise)
@@ -105,6 +107,8 @@ def creer_entreprise(
                 "adresse": entreprise.adresse,
                 "telephone": entreprise.telephone,
                 "devise": entreprise.devise,
+                "pays": entreprise.pays,
+                "fuseau_horaire": entreprise.fuseau_horaire,
             },
             details={
                 "role_proprietaire_id": str(role_proprietaire.id),

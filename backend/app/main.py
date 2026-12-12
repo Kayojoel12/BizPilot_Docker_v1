@@ -1,8 +1,8 @@
-﻿
-import os
+﻿import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 from app.routers.depenses import router as depenses_router
 from app.database import test_connection, SessionLocal
 from app.routers.auth import router as auth_router
@@ -18,13 +18,16 @@ from app.routers.achats import router as achats_router
 from app.routers.taches import router as taches_router
 from app.routers.ventes import router as ventes_router
 from app.routers.platform_admin import router as platform_admin_router
+from app.routers.notifications import router as notifications_router
+from app.routers.produit_fournisseur import router as produit_fournisseur_router
 
-# Initialisation de l'API
+
 app = FastAPI(
     title="BizPilot Intelligence API",
     description="API de gestion et d'analyse pour BizPilot",
     version="0.1.0",
 )
+
 
 @app.on_event("startup")
 def demarrer_application():
@@ -38,7 +41,7 @@ def demarrer_application():
     finally:
         db.close()
 
-# Configuration CORS
+
 origins = [
     origin.strip()
     for origin in os.getenv(
@@ -57,7 +60,6 @@ app.add_middleware(
 )
 
 
-# Enregistrement des routes
 app.include_router(auth_router)
 app.include_router(entreprises_router)
 app.include_router(membres_router)
@@ -70,10 +72,11 @@ app.include_router(achats_router)
 app.include_router(ventes_router)
 app.include_router(depenses_router)
 app.include_router(taches_router)
+app.include_router(notifications_router)
 app.include_router(platform_admin_router)
+app.include_router(produit_fournisseur_router)
 
 
-# Route d'accueil
 @app.get("/", tags=["Accueil"])
 def root():
     return {
@@ -81,7 +84,6 @@ def root():
     }
 
 
-# Vérification de l'API
 @app.get("/health", tags=["Santé"])
 def health_check():
     return {
@@ -90,7 +92,6 @@ def health_check():
     }
 
 
-# Vérification de la connexion PostgreSQL
 @app.get("/health/database", tags=["Base de données"])
 def database_health():
     try:

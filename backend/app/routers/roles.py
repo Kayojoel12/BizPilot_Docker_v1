@@ -231,6 +231,13 @@ def modifier_permissions_role(
             db, role.id
         )
 
+        permissions_ajoutees = sorted(
+            set(codes_trouves) - set(anciennes_permissions)
+        )
+
+        permissions_retirees = sorted(
+            set(anciennes_permissions) - set(codes_trouves)
+        )
         db.query(RolePermission).filter(
             RolePermission.role_id == role.id
         ).delete(synchronize_session=False)
@@ -257,6 +264,10 @@ def modifier_permissions_role(
             nouvelle_valeur={
                 "nom": role.nom,
                 "permissions": sorted(codes_trouves),
+            },
+            details={
+                "permissions_ajoutees": permissions_ajoutees,
+                "permissions_retirees": permissions_retirees,
             },
         )
 

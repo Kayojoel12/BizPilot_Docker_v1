@@ -54,6 +54,8 @@ PERMISSIONS = {
     "tache.creer": "Créer une tâche",
     "tache.modifier": "Modifier une tâche",
     "tache.supprimer": "Supprimer une tâche",
+    "tache.attribuer": "Attribuer une tâche à un membre",
+    "tache.suivre": "Suivre l'avancement des tâches",
 
     "poste.lire": "Consulter les postes",
     "poste.creer": "Créer un poste",

@@ -1,7 +1,7 @@
 
 services:
   # =====================================
-  # 1. BASE DE DONNÉES POSTGRESQL
+  # 1. BASE DE DONNEES POSTGRESQL
   # =====================================
   postgres:
     image: postgres:16-alpine
@@ -11,7 +11,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-bizpilot_db}
       POSTGRES_USER: ${POSTGRES_USER:-bizpilot_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définis POSTGRES_PASSWORD dans .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definis POSTGRES_PASSWORD dans .env}
 
     ports:
       - "5432:5432"
@@ -35,6 +35,7 @@ services:
     build:
       context: ./backend
 
+    image: bizpilot-backend:local
     container_name: bizpilot_backend
     restart: unless-stopped
 
@@ -42,7 +43,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-bizpilot_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bizpilot_db}
       APP_ENV: ${APP_ENV:-development}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Définis JWT_SECRET_KEY dans .env}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Definis JWT_SECRET_KEY dans .env}
 
     ports:
       - "8000:8000"
@@ -56,7 +57,33 @@ services:
 
 
   # =====================================
-  # 3. FRONTEND NEXT.JS
+  # 3. PLANIFICATEUR AUTOMATIQUE
+  # =====================================
+  scheduler:
+    image: bizpilot-backend:local
+    container_name: bizpilot_scheduler
+    restart: unless-stopped
+
+    command: ["python", "-m", "app.tasks.planificateur"]
+
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-bizpilot_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bizpilot_db}
+      APP_ENV: ${APP_ENV:-development}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Definis JWT_SECRET_KEY dans .env}
+
+    volumes:
+      - ./backend:/app
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started
+
+
+  # =====================================
+  # 4. FRONTEND NEXT.JS
   # =====================================
   frontend:
     build:
@@ -83,7 +110,7 @@ services:
 
 
 # =====================================
-# 4. VOLUMES PERSISTANTS
+# 5. VOLUMES PERSISTANTS
 # =====================================
 volumes:
   bizpilot_postgres_data:

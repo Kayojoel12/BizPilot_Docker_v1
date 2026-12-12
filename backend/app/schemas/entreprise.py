@@ -1,9 +1,19 @@
-﻿"""Schémas Pydantic pour les entreprises BizPilot."""
+﻿
+"""Schémas Pydantic pour les entreprises BizPilot."""
 
 import re
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+import pytz
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 class EntrepriseCreate(BaseModel):
@@ -12,6 +22,9 @@ class EntrepriseCreate(BaseModel):
     adresse: str | None = None
     telephone: str | None = Field(default=None, max_length=30)
     devise: str = Field(default="MAD", min_length=3, max_length=3)
+
+    pays: str = Field(min_length=2, max_length=2)
+    fuseau_horaire: str = Field(min_length=1, max_length=64)
 
     @field_validator("nom")
     @classmethod
@@ -29,6 +42,39 @@ class EntrepriseCreate(BaseModel):
             raise ValueError("La devise doit être un code de 3 lettres.")
         return value
 
+    @field_validator("pays")
+    @classmethod
+    def valider_pays(cls, value: str) -> str:
+        value = value.strip().upper()
+
+        if value not in pytz.country_names:
+            raise ValueError("Le code pays ISO est invalide.")
+
+        return value
+
+    @field_validator("fuseau_horaire")
+    @classmethod
+    def valider_fuseau_horaire(cls, value: str) -> str:
+        value = value.strip()
+
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Le fuseau horaire doit être un fuseau IANA valide.")
+
+        return value
+
+    @model_validator(mode="after")
+    def verifier_coherence_pays_fuseau(self):
+        fuseaux_autorises = pytz.country_timezones.get(self.pays, [])
+
+        if self.fuseau_horaire not in fuseaux_autorises:
+            raise ValueError(
+                "Le fuseau horaire sélectionné ne correspond pas au pays choisi."
+            )
+
+        return self
+
 
 class EntrepriseResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -39,3 +85,5 @@ class EntrepriseResponse(BaseModel):
     adresse: str | None
     telephone: str | None
     devise: str
+    pays: str | None
+    fuseau_horaire: str | None

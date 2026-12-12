@@ -7,7 +7,6 @@ from sqlalchemy import create_engine, pool
 
 from app.database import Base
 from app import models
-# Configuration Alembic
 config = context.config
 
 # Récupération de l'URL PostgreSQL depuis Docker
