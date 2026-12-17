@@ -7,3 +7,12 @@ node_modules/
 .next/
 dist/
 .DS_Store
+
+# Secrets et sauvegardes : jamais sur Git
+.env.*
+!.env.example
+**/.env.local
+backups/
+supabase/.temp/
+out/
+.netlify/
