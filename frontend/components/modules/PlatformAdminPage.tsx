@@ -34,6 +34,7 @@ interface EntrepriseStat {
 }
 
 interface Poste { entreprise_id: string; id: string; name: string; email: string; poste: string; role: string; active: boolean; invite: boolean; compte_cree: boolean; permissions: string[] }
+interface Contact { nom: string; email: string; telephone: string; whatsapp: string; message: string }
 interface Demande { entreprise_id: string; demande_formule: string; demande_le: string; demande_par: string | null }
 interface Avertissement { id: number; entreprise_id: string; niveau: string; message: string; cree_par: string | null; cree_le: string; lu_le: string | null }
 
@@ -58,15 +59,18 @@ export default function PlatformAdminPage({ toast }: { toast: (m: string) => voi
   const [warnForm, setWarnForm] = useState({ entreprise: "", niveau: "Avertissement", message: "" });
   const [posteEnt, setPosteEnt] = useState("Toutes");
   const [demandes, setDemandes] = useState<Demande[]>([]);
+  const [contact, setContact] = useState<Contact>({ nom: "", email: "", telephone: "", whatsapp: "", message: "" });
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [s, p, w, d] = await Promise.all([
+    const [s, p, w, d, c] = await Promise.all([
       supabase.rpc("stats_plateforme"),
       supabase.from("employes").select("entreprise_id,id,name,email,poste,role,active,invite,compte_cree,permissions").order("ordre"),
       supabase.from("avertissements").select("*").order("cree_le", { ascending: false }),
       supabase.from("abonnements").select("entreprise_id,demande_formule,demande_le,demande_par").not("demande_formule", "is", null).order("demande_le"),
+      supabase.from("plateforme_contact").select("nom,email,telephone,whatsapp,message").eq("id", 1).maybeSingle(),
     ]);
+    if (c.data) setContact(c.data as Contact);
     setDemandes((d.data ?? []) as Demande[]);
     setLoading(false);
     if (s.error) return toast("Statistiques indisponibles : " + s.error.message);
@@ -114,6 +118,11 @@ export default function PlatformAdminPage({ toast }: { toast: (m: string) => voi
     if (error) return toast("Action refusée : " + error.message);
     toast(accepter ? `Super Pro activé pour ${nom}` : `Demande de ${nom} refusée`);
     void load();
+  };
+
+  const saveContact = async () => {
+    const { error } = await supabase.from("plateforme_contact").update({ ...contact, modifie_le: new Date().toISOString() }).eq("id", 1);
+    toast(error ? "Enregistrement refusé : " + error.message : "Contact Super Pro enregistré.");
   };
 
   const sendWarning = async (ev: React.FormEvent) => {
@@ -246,7 +255,7 @@ export default function PlatformAdminPage({ toast }: { toast: (m: string) => voi
           <>
             {demandes.length > 0 && (
               <div className="p-4 rounded-xl border border-violet-200 bg-violet-50 space-y-2">
-                <p className="font-bold text-violet-900">Demandes de formule Super Pro (option Scan QR) à valider : {demandes.length}</p>
+                <p className="font-bold text-violet-900">Demandes de formule Super Pro (BizPilot IA + Scan QR) à valider : {demandes.length}</p>
                 {demandes.map((d) => (
                   <div key={d.entreprise_id} className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-white">
                     <div className="flex-1 min-w-[200px]"><p className="font-bold">{nomDe[d.entreprise_id] ?? d.entreprise_id}</p><p className="text-slate-500">{d.demande_par ?? "—"} · {fmt(d.demande_le)}</p></div>
@@ -256,7 +265,17 @@ export default function PlatformAdminPage({ toast }: { toast: (m: string) => voi
                 ))}
               </div>
             )}
-            <p className="text-slate-500">Super Pro active l&apos;option Scan QR (vente par scan, rubrique Scan QR) ; elle est coupée si l&apos;abonnement est Impayé, Résilié ou expiré. Montant mensuel = prix de base + prix par poste × postes créés (le propriétaire n&apos;est pas compté). Plus l&apos;entreprise crée de postes, plus la facture augmente.</p>
+            <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-2">
+              <p className="font-bold text-slate-900">Contact affiché sur la page « Passer à Super Pro »</p>
+              <div className="grid sm:grid-cols-2 gap-2">
+                {([["nom", "Nom affiché"], ["email", "Email"], ["telephone", "Téléphone"], ["whatsapp", "WhatsApp (avec indicatif, ex. +237…)"]] as const).map(([k, l]) => (
+                  <input key={k} value={contact[k]} onChange={(e) => setContact({ ...contact, [k]: e.target.value })} placeholder={l} className="px-3 py-2 rounded-lg border border-slate-200" />
+                ))}
+              </div>
+              <textarea value={contact.message} onChange={(e) => setContact({ ...contact, message: e.target.value })} rows={2} placeholder="Message (tarif, conditions…)" className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+              <button onClick={() => void saveContact()} className="px-4 py-2 rounded-lg bg-[#07193d] text-white font-bold">Enregistrer le contact</button>
+            </div>
+            <p className="text-slate-500">Super Pro active BizPilot IA et le scan QR (vente par scan, rubrique Scan QR) ; ils sont coupés si l&apos;abonnement est Impayé, Résilié ou expiré. Montant mensuel = prix de base + prix par poste × postes créés (le propriétaire n&apos;est pas compté). Plus l&apos;entreprise crée de postes, plus la facture augmente.</p>
             <Table head={["Entreprise", "Formule", "Statut", "Prix de base", "Prix / poste", "Postes", "Mensuel", "Fin", ""]}>
               {filtered.length === 0 ? empty(9, "Aucune entreprise.") : filtered.map((s) => {
                 const e = { ...s, ...edits[s.entreprise_id] };

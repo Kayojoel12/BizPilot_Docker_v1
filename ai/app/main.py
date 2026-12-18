@@ -31,6 +31,8 @@ async def session(authorization: str = Header(default="")):
         ent = await s.entreprise(user["id"])
         if not await s.rpc("a_permission", {"eid": ent["id"], "modules": ["BizPilot IA"]}):
             raise HTTPException(403, "Vous n'avez pas le droit « BizPilot IA ».")
+        if not await s.rpc("option_scan_active", {"eid": ent["id"]}):
+            raise HTTPException(403, "BizPilot IA est réservé à la formule Super Pro, validée par l'administration.")
         yield s, ent
     finally:
         await s.close()

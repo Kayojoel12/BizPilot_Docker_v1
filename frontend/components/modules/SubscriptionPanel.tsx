@@ -71,7 +71,7 @@ export default function SubscriptionPanel({ entrepriseId, companyName, toast }: 
   }, [entrepriseId]);
 
   const demanderSuperPro = async () => {
-    if (!window.confirm("Demander la formule Super Pro (scan QR des produits, vente par scan) ? L'administration BizPilot validera votre demande et vous indiquera le tarif.")) return;
+    if (!window.confirm("Demander la formule Super Pro (BizPilot IA, scan QR, vente par scan) ? L'administration BizPilot validera votre demande et vous indiquera le tarif.")) return;
     const { error } = await supabase.rpc("demander_super_pro");
     if (error) return toast(error.message);
     toast("Demande envoyée : l'administration BizPilot va la valider.");
@@ -124,8 +124,8 @@ export default function SubscriptionPanel({ entrepriseId, companyName, toast }: 
           <div className={`p-4 rounded-xl border flex flex-wrap items-center gap-3 ${option?.active ? "border-emerald-200 bg-emerald-50" : "border-violet-200 bg-violet-50"}`}>
             <ScanLine className={`w-5 h-5 shrink-0 ${option?.active ? "text-emerald-600" : "text-violet-600"}`} />
             <div className="flex-1 min-w-[200px]">
-              <p className="font-bold text-slate-900">Option Scan QR · formule Super Pro</p>
-              <p className="text-slate-600">QR code sur chaque produit, caisse « Vente par scan » (le stock baisse à la validation) et rubrique Scan QR.</p>
+              <p className="font-bold text-slate-900">Formule Super Pro · BizPilot IA + Scan QR</p>
+              <p className="text-slate-600">BizPilot IA (prix conseillé face aux concurrents, fidélisation), QR code sur chaque produit et caisse « Vente par scan ».</p>
             </div>
             {option?.active ? (
               <span className="px-3 py-1.5 rounded-full bg-emerald-600 text-white font-bold">Active</span>
