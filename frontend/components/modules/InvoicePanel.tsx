@@ -29,6 +29,9 @@ export interface InvoiceRecord {
   signeeLe?: string;
 }
 
+/** Ligne d'une vente par scan (colonne ventes.lignes) */
+export interface SaleLine { id?: string; name: string; qty: number; unitPrice: number; total?: number }
+
 export interface SaleLike {
   id: string;
   reference: string;
@@ -40,6 +43,7 @@ export interface SaleLike {
   amount: number;
   paymentMethod: string;
   status: string;
+  lignes?: SaleLine[];
 }
 
 export interface CompanyInfo {
@@ -49,6 +53,17 @@ export interface CompanyInfo {
   ownerPhone: string;
   ownerEmail: string;
   tvaRate: string;
+  /** Devise des paramètres, ex. « FCFA (XAF) » */
+  currency?: string;
+}
+
+/** Symbole et code de la devise ; le FCFA s'écrit sans centimes. */
+export function devise(company: CompanyInfo) {
+  const c = company.currency || "DH (MAD)";
+  const symbole = c.split(" (")[0] || "DH";
+  const code = (c.match(/\(([^)]+)\)/)?.[1] ?? "MAD").replace("€", "EUR").replace("$", "USD");
+  const dec = /FCFA|XAF|XOF/.test(c) ? 0 : 2;
+  return { symbole, code, fmt: (n: number) => `${dh(n, dec)} ${symbole}` };
 }
 
 export const parseTva = (s: string) => {
@@ -63,22 +78,34 @@ export function qrPayload(inv: InvoiceRecord, company: CompanyInfo): string {
     company.ice ? `ICE: ${company.ice}` : "",
     `Client: ${inv.client}`,
     `Date: ${inv.date}`,
-    `HT: ${inv.amountHt.toFixed(2)} MAD`,
-    `TVA ${inv.tvaRate}%: ${inv.amountTva.toFixed(2)} MAD`,
-    `TTC: ${inv.amountTtc.toFixed(2)} MAD`,
+    `HT: ${inv.amountHt.toFixed(2)} ${devise(company).code}`,
+    `TVA ${inv.tvaRate}%: ${inv.amountTva.toFixed(2)} ${devise(company).code}`,
+    `TTC: ${inv.amountTtc.toFixed(2)} ${devise(company).code}`,
     `Vente: ${inv.venteReference}`,
   ].filter(Boolean).join("\n");
 }
 
-/** Lignes « produits achetés » à partir de la vente (un ou plusieurs produits séparés par « + » ou « , »). */
-export function invoiceLines(inv: InvoiceRecord): string[][] {
+/** Lignes « produits achetés » : produit, quantité, prix unitaire TTC, total TTC.
+ *  Vente par scan : le détail exact de chaque produit. Vente saisie : déduit du libellé. */
+export function invoiceLines(inv: InvoiceRecord, company: CompanyInfo, lignes?: SaleLine[]): string[][] {
+  const { fmt } = devise(company);
+  const detail = (lignes ?? []).filter((l) => l && l.name && Number(l.qty) > 0);
+  if (detail.length) {
+    return detail.map((l) => {
+      const q = Number(l.qty), pu = Number(l.unitPrice) || 0;
+      return [l.name, String(q), fmt(pu), fmt(Number(l.total) || pu * q)];
+    });
+  }
   const names = inv.mainProduct.split(/\s+\+\s+|\s*,\s*/).map((n) => n.trim()).filter(Boolean);
   const qty = Math.max(1, inv.itemsCount);
-  if (names.length <= 1) return [[names[0] || "Article", String(qty), dh(inv.amountHt / qty), dh(inv.amountHt)]];
-  return names.map((n) => [n, names.length === qty ? "1" : "—", "—", "—"]);
+  if (names.length <= 1) return [[names[0] || "Article", String(qty), fmt(inv.amountTtc / qty), fmt(inv.amountTtc)]];
+  // Plusieurs produits saisis à la main sans prix par produit : une ligne par produit si 1 de chaque
+  if (names.length === qty) return [...names.map((n) => [n, "1", "", ""]), ["Total des articles", String(qty), "", fmt(inv.amountTtc)]];
+  return [[names.join(" + "), String(qty), "", fmt(inv.amountTtc)]];
 }
 
-export async function invoicePdf(inv: InvoiceRecord, company: CompanyInfo) {
+export async function invoicePdf(inv: InvoiceRecord, company: CompanyInfo, lignes?: SaleLine[]) {
+  const { fmt } = devise(company);
   const { jsPDF } = await import("jspdf");
   const { default: autoTable } = await import("jspdf-autotable");
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
@@ -118,8 +145,8 @@ export async function invoicePdf(inv: InvoiceRecord, company: CompanyInfo) {
 
   autoTable(pdf, {
     startY: 66,
-    head: [["Produits achetés", "Quantité", "Prix unitaire HT", "Total HT (DH)"]],
-    body: invoiceLines(inv),
+    head: [["Produits achetés", "Quantité", "Prix unitaire TTC", "Total TTC"]],
+    body: invoiceLines(inv, company, lignes),
     theme: "grid",
     styles: { fontSize: 9, cellPadding: 2.5 },
     headStyles: { fillColor: [29, 99, 237], textColor: 255 },
@@ -130,9 +157,9 @@ export async function invoicePdf(inv: InvoiceRecord, company: CompanyInfo) {
   let y = (pdf.lastAutoTable?.finalY ?? 80) + 8;
 
   const totals: [string, string][] = [
-    ["Total HT", `${dh(inv.amountHt)} DH`],
-    [`TVA ${inv.tvaRate}%`, `${dh(inv.amountTva)} DH`],
-    ["Total TTC", `${dh(inv.amountTtc)} DH`],
+    ["Total HT", fmt(inv.amountHt)],
+    [`TVA ${inv.tvaRate}%`, fmt(inv.amountTva)],
+    ["Total TTC", fmt(inv.amountTtc)],
   ];
   totals.forEach(([k, v], i) => {
     const last = i === totals.length - 1;
@@ -323,7 +350,7 @@ export default function InvoicePanel({ sale, invoices, setInvoices, company, toa
     };
     setInvoices([inv, ...invoices]);
     toast(`Facture ${numero} générée${type === "À signer" ? (signed ? " et signée" : " (à signer sur papier)") : ""} !`);
-    await invoicePdf(inv, company);
+    await invoicePdf(inv, company, sale.lignes);
   };
 
   const saveSignatures = async () => {
@@ -340,7 +367,7 @@ export default function InvoicePanel({ sale, invoices, setInvoices, company, toa
     setInvoices(invoices.map((f) => (f.id === existing.id ? updated : f)));
     setSigning(false);
     toast("Signatures enregistrées sur la facture.");
-    await invoicePdf(updated, company);
+    await invoicePdf(updated, company, sale.lignes);
   };
 
   const pads = (
@@ -365,9 +392,9 @@ export default function InvoicePanel({ sale, invoices, setInvoices, company, toa
                   {existing.typeFacture === "À signer" ? (existing.signeeLe ? "Signée" : "À signer") : "Simple"}
                 </span>
               </p>
-              <p className="text-slate-500">Émise le {existing.date} · HT {dh(existing.amountHt)} DH · TVA {dh(existing.amountTva)} DH{existing.signeeLe ? ` · signée le ${existing.signeeLe}` : ""}</p>
+              <p className="text-slate-500">Émise le {existing.date} · HT {devise(company).fmt(existing.amountHt)} · TVA {devise(company).fmt(existing.amountTva)}{existing.signeeLe ? ` · signée le ${existing.signeeLe}` : ""}</p>
               <div className="flex flex-wrap gap-2 pt-1.5">
-                <button onClick={() => invoicePdf(existing, company)} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />PDF</button>
+                <button onClick={() => invoicePdf(existing, company, sale.lignes)} className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />PDF</button>
                 <button onClick={() => { setSigClient(existing.signatureClient ?? ""); setSigVendeur(existing.signatureVendeur ?? ""); setSigning(!signing); }} className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-semibold flex items-center gap-1.5">
                   <PenLine className="w-3.5 h-3.5" />{existing.signeeLe ? "Re-signer" : "Faire signer"}
                 </button>

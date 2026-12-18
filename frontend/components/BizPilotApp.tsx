@@ -129,6 +129,8 @@ interface SaleRecord {
   amount: number;
   paymentMethod: PaymentMethod;
   status: SaleStatus;
+  /** Détail produit par produit (ventes par scan) */
+  lignes?: { id?: string; name: string; qty: number; unitPrice: number; total?: number }[];
 }
 
 interface CategoryPerformance {
@@ -1298,6 +1300,7 @@ export default function BizPilotApp() {
     ownerPhone: workspaceSettings.ownerPhone,
     ownerEmail: workspaceSettings.ownerEmail,
     tvaRate: workspaceSettings.tvaRate,
+    currency: workspaceSettings.currency,
   };
 
   const unreadNotifCount = notificationsList.filter((n) => n.unread).length;
@@ -2363,9 +2366,18 @@ export default function BizPilotApp() {
                   </div>
                   <div className="py-4 space-y-2.5 text-xs">
                     <div className="flex justify-between"><span className="text-slate-500">Client :</span><span className="font-bold">{selectedSaleReceipt.client}</span></div>
-                    <div className="flex justify-between"><span className="text-slate-500">Articles :</span><span>{selectedSaleReceipt.mainProduct}</span></div>
+                    {selectedSaleReceipt.lignes?.length ? (
+                      <table className="w-full">
+                        <thead><tr className="text-slate-500 text-left"><th className="font-medium">Produit</th><th className="font-medium text-center">Qté</th><th className="font-medium text-right">P.U.</th><th className="font-medium text-right">Total</th></tr></thead>
+                        <tbody>{selectedSaleReceipt.lignes.map((l, i) => (
+                          <tr key={i}><td>{l.name}</td><td className="text-center">{l.qty}</td><td className="text-right">{Number(l.unitPrice).toLocaleString("fr-FR")}</td><td className="text-right">{(Number(l.total) || l.qty * l.unitPrice).toLocaleString("fr-FR")}</td></tr>
+                        ))}</tbody>
+                      </table>
+                    ) : (
+                      <div className="flex justify-between"><span className="text-slate-500">Articles ({selectedSaleReceipt.itemsCount}) :</span><span>{selectedSaleReceipt.mainProduct}</span></div>
+                    )}
                     <div className="flex justify-between"><span className="text-slate-500">Paiement :</span><span>{selectedSaleReceipt.paymentMethod}</span></div>
-                    <div className="flex justify-between pt-2 border-t font-bold text-sm"><span>Total TTC :</span><span className="text-blue-600">{selectedSaleReceipt.amount.toLocaleString("fr-FR")} DH</span></div>
+                    <div className="flex justify-between pt-2 border-t font-bold text-sm"><span>Total TTC :</span><span className="text-blue-600">{selectedSaleReceipt.amount.toLocaleString("fr-FR")} {workspaceSettings.currency.split(" (")[0]}</span></div>
                   </div>
                   <div className="pb-4">
                     <InvoicePanel sale={selectedSaleReceipt} invoices={cloudInvoices.list} setInvoices={cloudInvoices.setList} company={companyInfo} toast={triggerToast} sellerName={workspaceSettings.ownerName} />
