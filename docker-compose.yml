@@ -69,7 +69,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-bizpilot_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bizpilot_db}
       APP_ENV: ${APP_ENV:-development}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      CORS_ORIGINS: "http://localhost:3000,http://localhost:3001"
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Definis JWT_SECRET_KEY dans .env}
 
     volumes:

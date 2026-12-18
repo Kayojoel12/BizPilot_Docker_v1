@@ -71,7 +71,7 @@ def creer_entreprise(
         db.add(role_proprietaire)
         db.flush()
 
-        # 3. Attribution de toutes les permissions
+        # 3. Attribution des permissions
         db.add_all(
             [
                 RolePermission(
@@ -93,7 +93,7 @@ def creer_entreprise(
         db.add(membre)
         db.flush()
 
-        # 5. Journalisation de la création
+        # 5. Journalisation
         enregistrer_audit(
             db=db,
             acteur_utilisateur_id=utilisateur.id,
@@ -118,7 +118,6 @@ def creer_entreprise(
             },
         )
 
-        # 6. Validation de toute la transaction
         db.commit()
         db.refresh(entreprise)
 
@@ -137,3 +136,27 @@ def creer_entreprise(
     except Exception:
         db.rollback()
         raise
+
+
+@router.get(
+    "/",
+    response_model=list[EntrepriseResponse],
+)
+def lister_mes_entreprises(
+    db: Session = Depends(get_db),
+    utilisateur=Depends(get_current_user),
+):
+    """Liste les entreprises auxquelles l'utilisateur appartient activement."""
+
+    return db.scalars(
+        select(Entreprise)
+        .join(
+            MembreEntreprise,
+            MembreEntreprise.entreprise_id == Entreprise.id,
+        )
+        .where(
+            MembreEntreprise.utilisateur_id == utilisateur.id,
+            MembreEntreprise.statut == "ACTIF",
+        )
+        .order_by(Entreprise.nom)
+    ).all()

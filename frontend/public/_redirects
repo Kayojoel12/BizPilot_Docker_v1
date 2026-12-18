@@ -1,0 +1,3 @@
+# Relais Supabase : le navigateur appelle /sb/... sur le site, Netlify transmet à Supabase.
+# Permet l'accès depuis les pays/opérateurs où *.supabase.co est bloqué (ex. Cameroun).
+/sb/*  https://yqwrbwkvnqxugkkasccj.supabase.co/:splat  200!
