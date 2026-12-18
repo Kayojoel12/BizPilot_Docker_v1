@@ -15,6 +15,7 @@ import TasksPage, { type TaskItem } from "@/components/modules/TasksPage";
 import ScanPage, { ProductQrModal } from "@/components/modules/ScanPage";
 import SaleScanModal from "@/components/modules/SaleScanModal";
 import IntelligencePage from "@/components/modules/IntelligencePage";
+import { PasswordForm, PasswordPrompt } from "@/components/modules/PasswordChange";
 import SubscriptionPanel, { WarningsBanner } from "@/components/modules/SubscriptionPanel";
 import {
   LayoutDashboard,
@@ -1005,6 +1006,11 @@ export default function BizPilotApp() {
   const [myEmail, setMyEmail] = useState("");
   const [qrProduct, setQrProduct] = useState<ProductItem | null>(null);
   const [access, setAccess] = useState<Access>(NO_ACCESS);
+  // Option Scan QR (formule Super Pro validée par l'administration)
+  const [scanActif, setScanActif] = useState(false);
+  // Mot de passe défini par le propriétaire : proposer de le changer à la connexion
+  const [mdpPropose, setMdpPropose] = useState(false);
+  const navVisible = (label: string) => canSeeNav(access, label) && (label !== "Scan QR" || scanActif);
   const [newEmployeeName, setNewEmployeeName] = useState("");
   const [newEmployeeEmail, setNewEmployeeEmail] = useState("");
   const [newEmployeeRole, setNewEmployeeRole] = useState<EmployeeMember["role"]>("Commercial");
@@ -1112,7 +1118,12 @@ export default function BizPilotApp() {
       triggerToast("L'accès à cette entreprise est suspendu. Contactez l'administrateur BizPilot.");
       return null;
     }
-    const loaded = await Promise.all(cloudCollections.map(({ c }) => c.load(eid)));
+    void supabase.auth.getUser().then(({ data }) => setMdpPropose(Boolean(data.user?.user_metadata?.doit_changer_mdp)));
+    const [loaded, option] = await Promise.all([
+      Promise.all(cloudCollections.map(({ c }) => c.load(eid))),
+      supabase.rpc("mon_option_scan"),
+    ]);
+    setScanActif(Boolean((option.data as { active?: boolean } | null)?.active));
     const equipe = loaded[9] as EmployeeMember[];
     setMyEmail(String(profil.email ?? ""));
     const moi = equipe.find((e) => e.email.toLowerCase() === String(profil.email).toLowerCase());
@@ -1237,6 +1248,8 @@ export default function BizPilotApp() {
     await supabase.auth.signOut();
     settingsReady.current = false;
     setEntrepriseId(null);
+    setScanActif(false);
+    setMdpPropose(false);
     cloudCollections.forEach(({ c }) => c.reset());
     setAccess(NO_ACCESS);
     setLoginPassword("");
@@ -1245,10 +1258,10 @@ export default function BizPilotApp() {
   };
 
   useEffect(() => {
-    if (access.loaded && !canSeeNav(access, activeNav)) {
-      setActiveNav(navItems.find((n) => canSeeNav(access, n.label))?.label ?? "Paramètres");
+    if (access.loaded && !navVisible(activeNav)) {
+      setActiveNav(navItems.find((n) => navVisible(n.label))?.label ?? "Paramètres");
     }
-  }, [access, activeNav]);
+  }, [access, activeNav, scanActif]);
 
   // Suspension immédiate et droits modifiés : vérifiés toutes les 15 s (et au retour sur l'onglet).
   useEffect(() => {
@@ -1752,7 +1765,7 @@ export default function BizPilotApp() {
           </p>
 
           <nav className="space-y-1">
-            {navItems.filter((item) => canSeeNav(access, item.label)).map((item) => {
+            {navItems.filter((item) => navVisible(item.label)).map((item) => {
               const Icon = item.icon;
               const isActive = activeNav === item.label;
               const dynamicBadge = item.label === "Notifications" ? unreadNotifCount : item.badge;
@@ -2375,9 +2388,10 @@ export default function BizPilotApp() {
                   <span>Exporter CSV</span>
                 </button>
                 {can(access, "Ventes", "ajouter") && (
-                  <button onClick={() => setScanSaleOpen(true)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-xs font-bold text-white shadow-md shadow-emerald-500/25">
+                  <button onClick={() => (scanActif ? setScanSaleOpen(true) : triggerToast(access.proprietaire ? "La vente par scan fait partie de la formule Super Pro : demandez-la dans Paramètres › Facturation." : "La vente par scan nécessite la formule Super Pro : demandez au propriétaire de l'activer."))}
+                    title={scanActif ? "Vente par scan QR" : "Option Super Pro"} className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold shadow-md ${scanActif ? "bg-emerald-600 text-white shadow-emerald-500/25" : "bg-slate-200 text-slate-600 shadow-none"}`}>
                     <ScanLine className="w-4 h-4" />
-                    <span>Vente par scan</span>
+                    <span>Vente par scan{!scanActif && " · Super Pro"}</span>
                   </button>
                 )}
                 <button onClick={() => setNewSaleModalOpen(true)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#1d63ed] to-[#1a56db] text-xs font-bold text-white shadow-md shadow-blue-500/25">
@@ -4689,11 +4703,10 @@ export default function BizPilotApp() {
                       className="w-4 h-4 accent-emerald-600"
                     />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div><label className="block font-bold mb-1">Nouveau mot de passe</label><input type="password" placeholder="••••••••••••" className="w-full px-3.5 py-2 rounded-xl border border-slate-200" /></div>
-                    <div><label className="block font-bold mb-1">Confirmer le mot de passe</label><input type="password" placeholder="••••••••••••" className="w-full px-3.5 py-2 rounded-xl border border-slate-200" /></div>
+                  <div className="max-w-md">
+                    <h4 className="font-bold text-slate-900 mb-2">Changer mon mot de passe</h4>
+                    <PasswordForm toast={triggerToast} />
                   </div>
-                  <div className="flex justify-end"><button onClick={() => triggerToast("Mot de passe mis à jour !")} className="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold">Mettre à jour la sécurité</button></div>
                 </div>
               )}
 
@@ -4704,6 +4717,7 @@ export default function BizPilotApp() {
           </div>
         )}
       </main>
+      {mdpPropose && authView === "app" && <PasswordPrompt toast={triggerToast} onClose={() => setMdpPropose(false)} />}
     </div>
   );
 }

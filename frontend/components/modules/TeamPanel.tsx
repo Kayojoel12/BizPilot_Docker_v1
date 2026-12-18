@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Copy, Mail, ShieldCheck, Trash2, UserCheck, UserPlus, Clock, Lock, Ban, PlayCircle } from "lucide-react";
+import { Check, Copy, Mail, ShieldCheck, Trash2, UserCheck, UserPlus, Clock, Lock, Ban, PlayCircle, KeyRound, Wand2 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import { ACTIONS, MODULES, ROLES, ROLE_PRESETS, VIEW_ONLY, type RoleName } from "@/lib/access";
 
 const ACTION_LABELS: Record<string, string> = { "": "Voir", ajouter: "Ajouter", modifier: "Modifier", supprimer: "Supprimer" };
@@ -28,6 +29,30 @@ interface Props {
 export default function TeamPanel({ employees, setEmployees, toast, canManage }: Props) {
   const [form, setForm] = useState({ name: "", email: "", poste: "", role: "Commercial" as RoleName });
   const [openId, setOpenId] = useState<string | null>(null);
+  const [mdp, setMdp] = useState<Record<string, string>>({});
+  const [mdpBusy, setMdpBusy] = useState<string | null>(null);
+
+  const genererMdp = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    const r = crypto.getRandomValues(new Uint32Array(10));
+    return Array.from(r, (n) => chars[n % chars.length]).join("");
+  };
+
+  /** Le propriétaire crée le compte du collaborateur avec ce mot de passe, ou le change. */
+  const definirMdp = async (e: TeamMember) => {
+    const password = (mdp[e.id] ?? "").trim();
+    if (password.length < 8) return toast("Mot de passe d'au moins 8 caractères.");
+    setMdpBusy(e.id);
+    const { data, error } = await supabase.functions.invoke("comptes-employes", { body: { email: e.email, password } });
+    setMdpBusy(null);
+    if (error) {
+      let msg = error.message;
+      try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg; } catch { /* message par défaut */ }
+      return toast(msg);
+    }
+    if (!e.compteCree) update(e.id, { compteCree: true });
+    toast(`${(data as { message?: string })?.message ?? "Mot de passe enregistré."} Communiquez-lui ce mot de passe : il pourra le changer à sa connexion.`);
+  };
   const siteUrl = typeof window !== "undefined" ? window.location.origin : "";
 
   const update = (id: string, patch: Partial<TeamMember>) =>
@@ -231,6 +256,19 @@ export default function TeamPanel({ employees, setEmployees, toast, canManage }:
                     <p className="text-slate-400 mt-1">« Voir » donne accès à la rubrique ; les autres cases autorisent les actions. Tout est vérifié par la base de données.</p>
                   </div>
 
+                  {!locked && canManage && (
+                    <div className="p-3 rounded-lg border border-slate-200 bg-white space-y-2">
+                      <p className="font-bold text-slate-700 flex items-center gap-1.5"><KeyRound className="w-3.5 h-3.5 text-blue-600" />{emp.compteCree ? "Changer son mot de passe" : "Créer son compte avec un mot de passe"}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <input value={mdp[emp.id] ?? ""} onChange={(e) => setMdp({ ...mdp, [emp.id]: e.target.value })} placeholder="Mot de passe (8 caractères min.)" className="flex-1 min-w-[180px] px-3 py-2 rounded-lg border border-slate-200 font-mono" autoComplete="new-password" />
+                        <button type="button" onClick={() => setMdp({ ...mdp, [emp.id]: genererMdp() })} className="px-3 py-2 rounded-lg bg-slate-100 font-semibold flex items-center gap-1"><Wand2 className="w-3.5 h-3.5" />Générer</button>
+                        <button type="button" onClick={() => { void navigator.clipboard.writeText(`BizPilot : ${siteUrl}\nEmail : ${emp.email}\nMot de passe : ${mdp[emp.id] ?? ""}`); toast("Identifiants copiés."); }} disabled={!mdp[emp.id]} className="px-3 py-2 rounded-lg bg-slate-100 font-semibold flex items-center gap-1 disabled:opacity-40"><Copy className="w-3.5 h-3.5" />Copier</button>
+                        <button type="button" onClick={() => void definirMdp(emp)} disabled={mdpBusy === emp.id} className="px-3 py-2 rounded-lg bg-blue-600 text-white font-bold disabled:opacity-50">{mdpBusy === emp.id ? "…" : emp.compteCree ? "Changer" : "Créer le compte"}</button>
+                      </div>
+                      <p className="text-slate-400">Pas besoin de confirmation par email. À sa première connexion, le collaborateur pourra garder ce mot de passe ou le changer.</p>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap justify-between gap-2 pt-1">
                     {!locked && <div className="flex gap-2">
                       <button onClick={() => copyInvite(emp)} className="px-3 py-2 rounded-lg bg-white border border-slate-200 font-semibold flex items-center gap-1.5"><Copy className="w-3.5 h-3.5" />Copier l&apos;invitation</button>
@@ -254,8 +292,8 @@ export default function TeamPanel({ employees, setEmployees, toast, canManage }:
         })}
       </div>
       <p className="text-[11px] text-slate-400">
-        Le collaborateur crée son compte sur la page d&apos;inscription avec l&apos;email indiqué. Dès qu&apos;il confirme son email,
-        il rejoint votre entreprise et ne voit que les rubriques cochées. Désactiver ou retirer un collaborateur coupe son accès immédiatement.
+        Deux façons de donner accès : créez son compte avec un mot de passe (bloc « Mot de passe » de sa fiche), ou laissez-le
+        s&apos;inscrire avec l&apos;email indiqué et confirmer son email. Il rejoint alors votre entreprise et ne voit que les rubriques cochées. Désactiver ou retirer un collaborateur coupe son accès immédiatement.
       </p>
     </div>
   );

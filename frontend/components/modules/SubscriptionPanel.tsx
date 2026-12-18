@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCheck, Download, Users, X } from "lucide-react";
+import { AlertTriangle, CheckCheck, Clock, Download, ScanLine, Users, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { dh } from "@/lib/dates";
 import { exportPdf } from "@/lib/exports";
@@ -56,6 +56,7 @@ export function WarningsBanner({ entrepriseId, onOpen }: { entrepriseId: string 
 export default function SubscriptionPanel({ entrepriseId, companyName, toast }: { entrepriseId: string | null; companyName: string; toast: (m: string) => void }) {
   const [sub, setSub] = useState<Abonnement | null>(null);
   const [warnings, setWarnings] = useState<Avertissement[]>([]);
+  const [option, setOption] = useState<{ active: boolean; demande: string | null; demande_le: string | null } | null>(null);
 
   const load = useCallback(async () => {
     if (!entrepriseId) return;
@@ -64,8 +65,18 @@ export default function SubscriptionPanel({ entrepriseId, companyName, toast }: 
       const d = data as Abonnement;
       setSub({ ...d, prix_base: Number(d.prix_base), prix_par_poste: Number(d.prix_par_poste), montant: Number(d.montant), nb_postes: Number(d.nb_postes) });
     }
+    const opt = await supabase.rpc("mon_option_scan");
+    if (opt.data) setOption(opt.data as { active: boolean; demande: string | null; demande_le: string | null });
     setWarnings(await chargerAvertissements(entrepriseId));
   }, [entrepriseId]);
+
+  const demanderSuperPro = async () => {
+    if (!window.confirm("Demander la formule Super Pro (scan QR des produits, vente par scan) ? L'administration BizPilot validera votre demande et vous indiquera le tarif.")) return;
+    const { error } = await supabase.rpc("demander_super_pro");
+    if (error) return toast(error.message);
+    toast("Demande envoyée : l'administration BizPilot va la valider.");
+    void load();
+  };
 
   useEffect(() => { void load(); }, [load]);
 
@@ -109,6 +120,20 @@ export default function SubscriptionPanel({ entrepriseId, companyName, toast }: 
               <p className="text-blue-200 mt-0.5">{dh(sub.prix_base, 0)} DH de base + {dh(sub.prix_par_poste, 0)} DH × {sub.nb_postes} poste(s) collaborateur(s)</p>
             </div>
             <button onClick={facturePdf} className="px-4 py-2 rounded-xl bg-white text-slate-900 font-bold flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />Télécharger la facture</button>
+          </div>
+          <div className={`p-4 rounded-xl border flex flex-wrap items-center gap-3 ${option?.active ? "border-emerald-200 bg-emerald-50" : "border-violet-200 bg-violet-50"}`}>
+            <ScanLine className={`w-5 h-5 shrink-0 ${option?.active ? "text-emerald-600" : "text-violet-600"}`} />
+            <div className="flex-1 min-w-[200px]">
+              <p className="font-bold text-slate-900">Option Scan QR · formule Super Pro</p>
+              <p className="text-slate-600">QR code sur chaque produit, caisse « Vente par scan » (le stock baisse à la validation) et rubrique Scan QR.</p>
+            </div>
+            {option?.active ? (
+              <span className="px-3 py-1.5 rounded-full bg-emerald-600 text-white font-bold">Active</span>
+            ) : option?.demande ? (
+              <span className="px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 font-bold flex items-center gap-1"><Clock className="w-3.5 h-3.5" />Demande envoyée{option.demande_le ? ` le ${new Date(option.demande_le).toLocaleDateString("fr-FR")}` : ""} · en attente de validation</span>
+            ) : (
+              <button onClick={() => void demanderSuperPro()} className="px-4 py-2 rounded-xl bg-violet-600 text-white font-bold">Demander Super Pro</button>
+            )}
           </div>
           <div className="p-4 rounded-xl border border-slate-100 bg-slate-50 flex gap-2 text-slate-600">
             <Users className="w-4 h-4 text-blue-600 shrink-0" />

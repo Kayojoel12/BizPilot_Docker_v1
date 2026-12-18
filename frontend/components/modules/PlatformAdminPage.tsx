@@ -34,12 +34,13 @@ interface EntrepriseStat {
 }
 
 interface Poste { entreprise_id: string; id: string; name: string; email: string; poste: string; role: string; active: boolean; invite: boolean; compte_cree: boolean; permissions: string[] }
+interface Demande { entreprise_id: string; demande_formule: string; demande_le: string; demande_par: string | null }
 interface Avertissement { id: number; entreprise_id: string; niveau: string; message: string; cree_par: string | null; cree_le: string; lu_le: string | null }
 
 const TABS = ["Entreprises", "Abonnements", "Suspendues", "Classement", "Avertissements", "Postes & utilisateurs", "Journal d'audit"] as const;
 type Tab = (typeof TABS)[number];
 const NIVEAUX = ["Information", "Avertissement", "Dernier avertissement"];
-const FORMULES = ["Essai", "Standard", "Pro"];
+const FORMULES = ["Essai", "Standard", "Pro", "Super Pro"];
 const STATUTS = ["Essai", "Actif", "Impayé", "Résilié"];
 
 const H24 = 24 * 3600 * 1000;
@@ -56,14 +57,17 @@ export default function PlatformAdminPage({ toast }: { toast: (m: string) => voi
   const [edits, setEdits] = useState<Record<string, Partial<EntrepriseStat>>>({});
   const [warnForm, setWarnForm] = useState({ entreprise: "", niveau: "Avertissement", message: "" });
   const [posteEnt, setPosteEnt] = useState("Toutes");
+  const [demandes, setDemandes] = useState<Demande[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [s, p, w] = await Promise.all([
+    const [s, p, w, d] = await Promise.all([
       supabase.rpc("stats_plateforme"),
       supabase.from("employes").select("entreprise_id,id,name,email,poste,role,active,invite,compte_cree,permissions").order("ordre"),
       supabase.from("avertissements").select("*").order("cree_le", { ascending: false }),
+      supabase.from("abonnements").select("entreprise_id,demande_formule,demande_le,demande_par").not("demande_formule", "is", null).order("demande_le"),
     ]);
+    setDemandes((d.data ?? []) as Demande[]);
     setLoading(false);
     if (s.error) return toast("Statistiques indisponibles : " + s.error.message);
     const num = (v: unknown) => Number(v ?? 0);
@@ -100,6 +104,15 @@ export default function PlatformAdminPage({ toast }: { toast: (m: string) => voi
     if (error) return toast("Abonnement non enregistré : " + error.message);
     setEdits((all) => { const n = { ...all }; delete n[s.entreprise_id]; return n; });
     toast(`Abonnement de ${s.nom} mis à jour`);
+    void load();
+  };
+
+  const traiterDemande = async (d: Demande, accepter: boolean) => {
+    const nom = nomDe[d.entreprise_id] ?? "cette entreprise";
+    if (!window.confirm(accepter ? `Activer la formule Super Pro (scan QR) pour ${nom} ?` : `Refuser la demande Super Pro de ${nom} ?`)) return;
+    const { error } = await supabase.rpc("traiter_demande_super_pro", { eid: d.entreprise_id, accepter });
+    if (error) return toast("Action refusée : " + error.message);
+    toast(accepter ? `Super Pro activé pour ${nom}` : `Demande de ${nom} refusée`);
     void load();
   };
 
@@ -198,7 +211,7 @@ export default function PlatformAdminPage({ toast }: { toast: (m: string) => voi
       <div className="flex flex-wrap gap-2">
         {TABS.map((t) => (
           <button key={t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-xl text-xs font-bold ${tab === t ? "bg-[#07193d] text-white" : "bg-white text-slate-600 border border-slate-200"}`}>
-            {t}{t === "Suspendues" && totals.suspendues ? ` (${totals.suspendues})` : ""}{t === "Avertissements" && warnings.length ? ` (${warnings.length})` : ""}
+            {t}{t === "Suspendues" && totals.suspendues ? ` (${totals.suspendues})` : ""}{t === "Avertissements" && warnings.length ? ` (${warnings.length})` : ""}{t === "Abonnements" && demandes.length ? ` · ${demandes.length} demande(s)` : ""}
           </button>
         ))}
       </div>
@@ -231,7 +244,19 @@ export default function PlatformAdminPage({ toast }: { toast: (m: string) => voi
 
         {tab === "Abonnements" && (
           <>
-            <p className="text-slate-500">Montant mensuel = prix de base + prix par poste × postes créés (le propriétaire n&apos;est pas compté). Plus l&apos;entreprise crée de postes, plus la facture augmente.</p>
+            {demandes.length > 0 && (
+              <div className="p-4 rounded-xl border border-violet-200 bg-violet-50 space-y-2">
+                <p className="font-bold text-violet-900">Demandes de formule Super Pro (option Scan QR) à valider : {demandes.length}</p>
+                {demandes.map((d) => (
+                  <div key={d.entreprise_id} className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-white">
+                    <div className="flex-1 min-w-[200px]"><p className="font-bold">{nomDe[d.entreprise_id] ?? d.entreprise_id}</p><p className="text-slate-500">{d.demande_par ?? "—"} · {fmt(d.demande_le)}</p></div>
+                    <button onClick={() => void traiterDemande(d, true)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />Valider</button>
+                    <button onClick={() => void traiterDemande(d, false)} className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-600 font-semibold flex items-center gap-1"><Ban className="w-3.5 h-3.5" />Refuser</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-slate-500">Super Pro active l&apos;option Scan QR (vente par scan, rubrique Scan QR) ; elle est coupée si l&apos;abonnement est Impayé, Résilié ou expiré. Montant mensuel = prix de base + prix par poste × postes créés (le propriétaire n&apos;est pas compté). Plus l&apos;entreprise crée de postes, plus la facture augmente.</p>
             <Table head={["Entreprise", "Formule", "Statut", "Prix de base", "Prix / poste", "Postes", "Mensuel", "Fin", ""]}>
               {filtered.length === 0 ? empty(9, "Aucune entreprise.") : filtered.map((s) => {
                 const e = { ...s, ...edits[s.entreprise_id] };
