@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase, supabaseConfigured, useCloudList } from "@/lib/supabase";
 import { ClipboardList, Calculator, ScanLine, QrCode, BrainCircuit, LogOut as LogOutIcon } from "lucide-react";
 import { can, canManageTasks, canSeeNav, NO_ACCESS, roleLabel, ROLE_PRESETS, type Access } from "@/lib/access";
@@ -17,6 +17,9 @@ import SaleScanModal from "@/components/modules/SaleScanModal";
 import IntelligencePage from "@/components/modules/IntelligencePage";
 import { PasswordForm, PasswordPrompt } from "@/components/modules/PasswordChange";
 import SuperProUpgrade from "@/components/modules/SuperProUpgrade";
+import AuthScreen, { type RegisterData } from "@/components/modules/AuthScreen";
+import { activites as calcActivites, cartesVentes, courbe, kpis, rapport, repartition, topProduits, type Periode, type PeriodeRapport } from "@/lib/dashboardStats";
+import { exportExcel, exportPdf } from "@/lib/exports";
 import SubscriptionPanel, { WarningsBanner } from "@/components/modules/SubscriptionPanel";
 import {
   LayoutDashboard,
@@ -68,6 +71,7 @@ import {
   Archive,
   Barcode,
   ArrowDownLeft,
+  ArrowDown,
   ArrowUpRight,
   SlidersHorizontal,
   UserCheck,
@@ -306,39 +310,6 @@ const navItems: NavItem[] = [
   { label: "Paramètres", icon: Settings },
 ];
 
-const activities: ActivityItem[] = [
-  { id: "1", title: "Nouvelle vente", subtitle: "#V-2026-1205", time: "Il y a 5 min", icon: ShoppingCart, bgColor: "bg-emerald-50", iconColor: "text-emerald-600" },
-  { id: "2", title: "Stock mis à jour", subtitle: "Produit: Laptop Dell", time: "Il y a 12 min", icon: Box, bgColor: "bg-blue-50", iconColor: "text-blue-600" },
-  { id: "3", title: "Nouveau client", subtitle: "Ahmed El Mansouri", time: "Il y a 20 min", icon: UserPlus, bgColor: "bg-purple-50", iconColor: "text-purple-600" },
-  { id: "4", title: "Paiement reçu", subtitle: "12 450 DH", time: "Il y a 30 min", icon: FileText, bgColor: "bg-orange-50", iconColor: "text-orange-600" },
-];
-
-const topProducts: TopProduct[] = [
-  { rank: 1, name: "Laptop Dell Inspiron", sales: 245, revenue: "48 900 DH", progress: 82, imageType: "laptop" },
-  { rank: 2, name: "iPhone 15", sales: 189, revenue: "37 800 DH", progress: 65, imageType: "phone" },
-  { rank: 3, name: "Souris Sans Fil", sales: 120, revenue: "12 000 DH", progress: 40, imageType: "mouse" },
-];
-
-const chartDataByPeriod: Record<string, ChartPoint[]> = {
-  "7 derniers jours": [
-    { day: "Lun", value: 32500, formatted: "32 500 DH", x: 55, y: 128 },
-    { day: "Mar", value: 53100, formatted: "53 100 DH", x: 142, y: 95 },
-    { day: "Mer", value: 66800, formatted: "66 800 DH", x: 229, y: 73 },
-    { day: "Jeu", value: 57900, formatted: "57 900 DH", x: 316, y: 87 },
-    { day: "Ven", value: 82450, formatted: "82 450 DH", x: 403, y: 48 },
-    { day: "Sam", value: 68200, formatted: "68 200 DH", x: 490, y: 71 },
-    { day: "Dim", value: 88900, formatted: "88 900 DH", x: 577, y: 38 },
-  ],
-  "30 derniers jours": [
-    { day: "Lun", value: 45000, formatted: "45 000 DH", x: 55, y: 108 },
-    { day: "Mar", value: 61200, formatted: "61 200 DH", x: 142, y: 82 },
-    { day: "Mer", value: 54000, formatted: "54 000 DH", x: 229, y: 94 },
-    { day: "Jeu", value: 78500, formatted: "78 500 DH", x: 316, y: 54 },
-    { day: "Ven", value: 91200, formatted: "91 200 DH", x: 403, y: 34 },
-    { day: "Sam", value: 84000, formatted: "84 000 DH", x: 490, y: 46 },
-    { day: "Dim", value: 95400, formatted: "95 400 DH", x: 577, y: 27 },
-  ],
-};
 
 const initialSalesData: SaleRecord[] = [
   { id: "1", reference: "#V-2026-1205", client: "Ahmed El Mansouri", clientEmail: "a.elmansouri@atlas-tech.ma", initials: "AE", avatarBg: "bg-blue-100 text-blue-700", date: "12 Déc 2026, 14:35", itemsCount: 3, mainProduct: "Laptop Dell Inspiron 15 + Souris Sans Fil", amount: 12450, paymentMethod: "Carte", status: "Payée" },
@@ -696,6 +667,18 @@ const initialEmployees: EmployeeMember[] = [
 ];
 
 // --- ILLUSTRATIONS PRODUITS & ROBOT ---
+/** Évolution par rapport à la période précédente de même durée. */
+function Variation({ v }: { v: number | null }) {
+  if (v === null) return <span className="opacity-75">Nouvelle période</span>;
+  const Icon = v >= 0 ? ArrowUp : ArrowDown;
+  return (
+    <span className="inline-flex items-center gap-1" title="Par rapport à la période précédente">
+      <Icon className="w-3.5 h-3.5" />
+      {v >= 0 ? "+" : ""}{v.toFixed(1).replace(".", ",")}%
+    </span>
+  );
+}
+
 function ProductThumbnail({
   type,
   customImageUrl,
@@ -829,7 +812,7 @@ function FuturisticRobotSVG() {
 // --- APPLICATION PRINCIPALE ---
 export default function BizPilotApp() {
   // États Authentification (Login / Register / Authenticated)
-  const [authView, setAuthView] = useState<"login" | "register" | "app">("login");
+  const [authView, setAuthView] = useState<"login" | "register" | "forgot" | "reset" | "app">("login");
   const [showPassword, setShowPassword] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -848,7 +831,7 @@ export default function BizPilotApp() {
   const [periodDropdownOpen, setPeriodDropdownOpen] = useState(false);
   const [chartPeriod, setChartPeriod] = useState<"7 derniers jours" | "30 derniers jours">("7 derniers jours");
   const [chartDropdownOpen, setChartDropdownOpen] = useState(false);
-  const [hoveredPointIndex, setHoveredPointIndex] = useState<number>(4);
+  const [hoveredPointIndex, setHoveredPointIndex] = useState<number>(99);
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -988,7 +971,7 @@ export default function BizPilotApp() {
   });
 
   // États 7. Rapports
-  const [reportPeriod, setReportPeriod] = useState<"Ce mois" | "Trimestre" | "Année 2026">("Ce mois");
+  const [reportPeriod, setReportPeriod] = useState<PeriodeRapport>("Ce mois");
 
   // États 8. Notifications
   const cloudNotifications = useCloudList<NotificationItem>("notifications", cloudError);
@@ -1032,8 +1015,6 @@ export default function BizPilotApp() {
     twoFactorAuth: true,
   });
 
-  const currentChartPoints = chartDataByPeriod[chartPeriod];
-  const activePoint = currentChartPoints[hoveredPointIndex] || currentChartPoints[4];
 
   const triggerToast = (msg: string) => setToastMessage(msg);
 
@@ -1164,10 +1145,17 @@ export default function BizPilotApp() {
       const type = (params.get("type") || "email") as "email" | "signup" | "recovery" | "invite" | "magiclink" | "email_change";
       window.history.replaceState(null, "", window.location.pathname);
       void supabase.auth.verifyOtp({ token_hash: tokenHash, type }).then(({ data, error }) => {
-        if (error || !data.session) return triggerToast("Lien de confirmation invalide ou expiré. Reconnectez-vous ou réinscrivez-vous.");
+        if (error || !data.session) return triggerToast(type === "recovery" ? "Lien de réinitialisation invalide ou expiré : demandez-en un nouveau." : "Lien de confirmation invalide ou expiré. Reconnectez-vous ou réinscrivez-vous.");
+        if (type === "recovery") return setAuthView("reset");
         triggerToast("Email confirmé !");
         void loadWorkspace(data.session.user.id);
       });
+      return;
+    }
+    // Lien « mot de passe oublié » au format par défaut de Supabase (#…&type=recovery)
+    if (window.location.hash.includes("type=recovery")) {
+      setAuthView("reset");
+      void supabase.auth.getSession().then(() => window.history.replaceState(null, "", window.location.pathname));
       return;
     }
     supabase.auth.getSession().then(({ data }) => {
@@ -1198,11 +1186,11 @@ export default function BizPilotApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSettings, entrepriseId]);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = async (email: string, password: string) => {
+    setLoginEmail(email);
     if (!supabaseConfigured) return triggerToast("Supabase n'est pas configuré (frontend/.env.local).");
     setAuthBusy(true);
-    const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail.trim(), password: loginPassword });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error || !data.user) {
       setAuthBusy(false);
       return triggerToast(error?.message === "Invalid login credentials" ? "Email ou mot de passe incorrect." : error?.message === "Email not confirmed" ? "Confirmez d'abord votre email (lien reçu par mail)." : /fetch|network|load failed/i.test(error?.message ?? "") ? "Serveur injoignable : vérifiez votre connexion Internet puis réessayez." : "Connexion impossible : " + (error?.message ?? ""));
@@ -1212,12 +1200,7 @@ export default function BizPilotApp() {
     if (name) triggerToast(`Bienvenue, ${name} !`);
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (registerForm.password !== registerForm.confirmPassword) {
-      triggerToast("Les mots de passe ne correspondent pas !");
-      return;
-    }
+  const handleRegister = async (registerForm: RegisterData) => {
     if (!supabaseConfigured) return triggerToast("Supabase n'est pas configuré (frontend/.env.local).");
     setAuthBusy(true);
     const { data, error } = await supabase.auth.signUp({
@@ -1373,284 +1356,85 @@ export default function BizPilotApp() {
     return d;
   };
 
+  // ---- Tableau de bord : chiffres calculés sur les données réelles de l'entreprise ----
+  const monnaie = workspaceSettings.currency.split(" (")[0] || "DH";
+  const sansCentimes = /FCFA|XAF|XOF/.test(workspaceSettings.currency);
+  const fmtMontant = (n: number) => `${(sansCentimes ? Math.round(n) : n).toLocaleString("fr-FR", { maximumFractionDigits: sansCentimes ? 0 : 2 })} ${monnaie}`;
+  const periodeTdb = selectedPeriod as Periode;
+  const statsTdb = useMemo(() => kpis(salesList, expensesList, productsList, periodeTdb), [salesList, expensesList, productsList, periodeTdb]);
+  const courbeTdb = useMemo(() => courbe(salesList, chartPeriod === "7 derniers jours" ? 7 : 30, fmtMontant),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [salesList, chartPeriod, workspaceSettings.currency]);
+  const topTdb = useMemo(() => topProduits(salesList, productsList, periodeTdb), [salesList, productsList, periodeTdb]);
+  const repartitionTdb = useMemo(() => repartition(salesList, periodeTdb), [salesList, periodeTdb]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const activitesTdb = useMemo(() => calcActivites(salesList, stockMovements, fmtMontant), [salesList, stockMovements, workspaceSettings.currency]);
+  const ventesCartes = useMemo(() => cartesVentes(salesList), [salesList]);
+  const rapportData = useMemo(() => rapport(salesList, purchasesList, expensesList, productsList, reportPeriod), [salesList, purchasesList, expensesList, productsList, reportPeriod]);
+  const fmtVar = (v: number | null) => (v === null ? "Nouvelle période" : `${v >= 0 ? "+" : ""}${v.toFixed(1).replace(".", ",")}%`);
+  const lignesRapport = (): [string, string, string][] => [
+    ["Ventes", fmtMontant(rapportData.ventes), fmtVar(rapportData.varVentes)],
+    ["Achats fournisseurs", fmtMontant(rapportData.achats), fmtVar(rapportData.varAchats)],
+    ["Dépenses et charges", fmtMontant(rapportData.depenses), fmtVar(rapportData.varDepenses)],
+    ["Bénéfice net", fmtMontant(rapportData.benefice), fmtVar(rapportData.varBenefice)],
+    ["Valeur du stock (prix d'achat)", fmtMontant(rapportData.stockValeur), `${rapportData.stockUnites} unités`],
+    ["Créances clients (ventes en attente)", fmtMontant(rapportData.creances), `${rapportData.nbCreances} vente(s)`],
+  ];
+  const exporterRapport = async (format: "excel" | "pdf") => {
+    const titre = `Rapport ${reportPeriod.toLowerCase()} – ${workspaceSettings.companyName}`;
+    const marges = rapportData.topMarges.map((m) => [m.name, m.qty, fmtMontant(m.unitaire), fmtMontant(m.marge)]);
+    const fichier = `rapport-${reportPeriod.replace(/\s+/g, "-").toLowerCase()}-${new Date().toISOString().slice(0, 10)}`;
+    if (format === "excel") {
+      await exportExcel(`${fichier}.xlsx`, [
+        { name: "Synthèse", rows: [["Indicateur", "Montant", "Évolution / détail"], ...lignesRapport()] },
+        { name: "Marges par produit", rows: [["Produit", "Quantité vendue", "Marge par unité", "Marge totale"], ...marges] },
+      ]);
+    } else {
+      await exportPdf({
+        title: titre,
+        subtitle: `Édité le ${new Date().toLocaleDateString("fr-FR")}`,
+        company: workspaceSettings.companyName,
+        sections: [
+          { title: "Synthèse", head: ["Indicateur", "Montant", "Évolution / détail"], body: lignesRapport(), numeric: [1] },
+          ...(marges.length ? [{ title: "Produits les plus rentables", head: ["Produit", "Qté", "Marge / unité", "Marge totale"], body: marges, numeric: [1, 2, 3] }] : []),
+        ],
+      }, `${fichier}.pdf`);
+    }
+    triggerToast(`Rapport ${format === "excel" ? "Excel" : "PDF"} téléchargé.`);
+  };
+  const currentChartPoints = courbeTdb.points;
+  const activePoint = currentChartPoints[Math.min(hoveredPointIndex, currentChartPoints.length - 1)];
   const smoothLinePath = buildSmoothPath(currentChartPoints);
   const smoothAreaPath = `${smoothLinePath} L ${currentChartPoints[currentChartPoints.length - 1].x} 180 L ${currentChartPoints[0].x} 180 Z`;
 
   // =========================================================================
   // ÉCRANS AUTHENTIFICATION : LOGIN & REGISTER
   // =========================================================================
-  if (authView === "login" || authView === "register") {
+  if (authView !== "app") {
     return (
-      <div className="min-h-screen bg-[#f4f7fe] flex flex-col lg:flex-row font-sans text-slate-800 relative">
+      <>
         {toastMessage && (
-          <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 bg-[#07193d] text-white px-4 py-3 rounded-xl shadow-xl border border-blue-400/30">
+          <div role="status" className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-2.5 bg-[#07193d] text-white px-4 py-3 rounded-xl shadow-xl border border-blue-400/30">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="text-xs font-medium">{toastMessage}</span>
+            <span className="text-sm font-medium">{toastMessage}</span>
           </div>
         )}
-
-        {/* PANNEAU GAUCHE : IDENTITÉ VISUELLE BIZPILOT */}
-        <div className="lg:w-[46%] bg-gradient-to-br from-[#07193d] via-[#091f4d] to-[#1a56db] text-white p-8 sm:p-12 flex flex-col justify-between relative overflow-hidden">
-          <div className="relative z-10">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#00c6ff] via-[#1d63ed] to-[#0044cc] flex items-center justify-center shadow-lg shadow-blue-500/30">
-                <svg viewBox="0 0 36 36" className="w-7 h-7" fill="none">
-                  <path
-                    d="M10 7H20C23.5 7 26 9.2 26 12.2C26 14.5 24.4 16.3 22.2 17C25 17.7 27 19.8 27 22.8C27 26.3 24.1 29 20 29H10V23.5H19.2C20.7 23.5 21.7 22.7 21.7 21.5C21.7 20.3 20.7 19.5 19.2 19.5H13V15.2H18.6C20 15.2 20.9 14.4 20.9 13.3C20.9 12.2 20 11.5 18.6 11.5H10V7Z"
-                    fill="white"
-                  />
-                </svg>
-              </div>
-              <div>
-                <h1 className="text-xl font-bold leading-none tracking-tight text-white">BizPilot</h1>
-                <p className="text-sm font-medium text-blue-200 leading-tight mt-0.5">Intelligence</p>
-              </div>
-            </div>
-
-            <div className="mt-12 max-w-md">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-cyan-200 text-xs font-semibold mb-4">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Plateforme de gestion intelligente</span>
-              </span>
-              <h2 className="text-3xl sm:text-4xl font-extrabold leading-tight tracking-tight">
-                Transformez vos données en décisions intelligentes
-              </h2>
-              <p className="text-sm text-blue-100/85 mt-4 leading-relaxed">
-                Pilotez vos ventes, achats, stocks, clients, fournisseurs et finances depuis une seule interface moderne et intuitive.
-              </p>
-            </div>
-          </div>
-
-          <div className="relative z-10 mt-10 flex items-center justify-between gap-4 bg-white/10 border border-white/15 rounded-2xl p-4 backdrop-blur-sm">
-            <div className="space-y-1">
-              <p className="text-xs font-bold text-cyan-200">Assistant IA intégré</p>
-              <p className="text-xs text-blue-100">Prévisions de chiffre d&apos;affaires et alertes automatiques de rupture de stock.</p>
-            </div>
-            <div className="shrink-0 scale-75 -my-6 -mr-4">
-              <FuturisticRobotSVG />
-            </div>
-          </div>
-        </div>
-
-        {/* PANNEAU DROIT : FORMULAIRE LOGIN OU REGISTER */}
-        <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
-          <div className="w-full max-w-md bg-white rounded-3xl p-7 sm:p-9 shadow-xl shadow-slate-200/70 border border-slate-100">
-            {/* Switch Login / Register */}
-            <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-xl mb-7">
-              <button
-                type="button"
-                onClick={() => setAuthView("login")}
-                className={`py-2 rounded-lg text-xs font-bold transition ${
-                  authView === "login" ? "bg-white text-blue-600 shadow-xs" : "text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                Connexion
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthView("register")}
-                className={`py-2 rounded-lg text-xs font-bold transition ${
-                  authView === "register" ? "bg-white text-blue-600 shadow-xs" : "text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                Créer un compte
-              </button>
-            </div>
-
-            {authView === "login" ? (
-              <form
-                onSubmit={handleLogin}
-                className="space-y-4"
-              >
-                <div>
-                  <h3 className="text-xl font-extrabold text-slate-900">Bon retour parmi nous 👋</h3>
-                  <p className="text-xs text-slate-500 mt-1">Connectez-vous pour accéder à votre espace BizPilot</p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Adresse email professionnelle</label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      required
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="nom@entreprise.ma"
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-slate-700">Mot de passe</label>
-                    <button
-                      type="button"
-                      onClick={() => triggerToast("Un lien de réinitialisation a été envoyé à votre email.")}
-                      className="text-[11px] font-semibold text-blue-600 hover:underline"
-                    >
-                      Mot de passe oublié ?
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <label className="flex items-center justify-between text-xs text-slate-600 cursor-pointer pt-1">
-                  <span className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="accent-blue-600 rounded"
-                    />
-                    <span>Se souvenir de moi</span>
-                  </span>
-                </label>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#1d63ed] to-[#1a56db] hover:opacity-95 text-white text-sm font-bold shadow-lg shadow-blue-500/25 transition cursor-pointer"
-                >
-                  Se connecter au tableau de bord
-                </button>
-
-                <p className="text-center text-xs text-slate-500 pt-2">
-                  Pas encore de compte ?{" "}
-                  <button
-                    type="button"
-                    onClick={() => setAuthView("register")}
-                    className="font-bold text-blue-600 hover:underline"
-                  >
-                    Inscrivez-vous gratuitement
-                  </button>
-                </p>
-              </form>
-            ) : (
-              <form
-                onSubmit={handleRegister}
-                className="space-y-3.5"
-              >
-                <div>
-                  <h3 className="text-xl font-extrabold text-slate-900">Créer votre espace 🚀</h3>
-                  <p className="text-xs text-slate-500 mt-1">Démarrez votre essai Professionnel en quelques secondes</p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Nom complet *</label>
-                    <input
-                      type="text"
-                      required
-                      value={registerForm.fullName}
-                      onChange={(e) => setRegisterForm({ ...registerForm, fullName: e.target.value })}
-                      placeholder="Ex: SAA Kayo Joël"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Nom de l&apos;entreprise *</label>
-                    <input
-                      type="text"
-                      required
-                      value={registerForm.companyName}
-                      onChange={(e) => setRegisterForm({ ...registerForm, companyName: e.target.value })}
-                      placeholder="Ex: Atlas Tech SARL"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Email professionnel *</label>
-                    <input
-                      type="email"
-                      required
-                      value={registerForm.email}
-                      onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
-                      placeholder="contact@entreprise.ma"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Téléphone</label>
-                    <input
-                      type="text"
-                      value={registerForm.phone}
-                      onChange={(e) => setRegisterForm({ ...registerForm, phone: e.target.value })}
-                      placeholder="+212 6 00 00 00 00"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Mot de passe *</label>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      required
-                      minLength={6}
-                      value={registerForm.password}
-                      onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
-                      placeholder="Min. 6 caractères"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Confirmer *</label>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      required
-                      minLength={6}
-                      value={registerForm.confirmPassword}
-                      onChange={(e) => setRegisterForm({ ...registerForm, confirmPassword: e.target.value })}
-                      placeholder="Répéter le mot de passe"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#1d63ed] to-[#1a56db] hover:opacity-95 text-white text-sm font-bold shadow-lg shadow-blue-500/25 transition cursor-pointer mt-1"
-                >
-                  Créer mon compte BizPilot
-                </button>
-
-                <p className="text-center text-xs text-slate-500 pt-1">
-                  Vous avez déjà un compte ?{" "}
-                  <button
-                    type="button"
-                    onClick={() => setAuthView("login")}
-                    className="font-bold text-blue-600 hover:underline"
-                  >
-                    Se connecter
-                  </button>
-                </p>
-              </form>
-            )}
-          </div>
-        </div>
-      </div>
+        <AuthScreen
+          mode={authView}
+          setMode={setAuthView}
+          busy={authBusy}
+          initialEmail={loginEmail}
+          toast={triggerToast}
+          onLogin={(email, password) => void handleLogin(email, password)}
+          onRegister={(data) => void handleRegister(data)}
+          onPasswordReset={() => {
+            void supabase.auth.getSession().then(({ data }) => {
+              if (data.session) void loadWorkspace(data.session.user.id);
+              else setAuthView("login");
+            });
+          }}
+        />
+      </>
     );
   }
 
@@ -1895,6 +1679,7 @@ export default function BizPilotApp() {
               <div className="relative self-start sm:self-auto">
                 <button
                   onClick={() => setPeriodDropdownOpen(!periodDropdownOpen)}
+                  title="Période des chiffres, du top produits et de la répartition"
                   className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white border border-slate-200/90 text-xs sm:text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50 transition cursor-pointer"
                 >
                   <Calendar className="w-4 h-4 text-blue-600" />
@@ -1931,10 +1716,9 @@ export default function BizPilotApp() {
                   </div>
                   <div>
                     <p className="text-xs font-medium text-blue-100">Chiffre d&apos;affaires</p>
-                    <p className="text-2xl font-extrabold mt-1 tracking-tight">128 450 DH</p>
+                    <p className="text-2xl font-extrabold mt-1 tracking-tight">{fmtMontant(statsTdb.ca)}</p>
                     <div className="flex items-center gap-1 text-xs font-semibold text-cyan-200 mt-2">
-                      <ArrowUp className="w-3.5 h-3.5" />
-                      <span>+12.5%</span>
+                      <Variation v={statsTdb.varCa} />
                     </div>
                   </div>
                 </div>
@@ -1956,10 +1740,9 @@ export default function BizPilotApp() {
                   </div>
                   <div>
                     <p className="text-xs font-medium text-slate-600">Bénéfice net</p>
-                    <p className="text-2xl font-extrabold text-slate-900 mt-1 tracking-tight">32 800 DH</p>
-                    <div className="flex items-center gap-1 text-xs font-bold text-emerald-700 mt-2">
-                      <ArrowUp className="w-3.5 h-3.5" />
-                      <span>+18.7%</span>
+                    <p className={`text-2xl font-extrabold mt-1 tracking-tight ${statsTdb.benefice < 0 ? "text-rose-700" : "text-slate-900"}`}>{fmtMontant(statsTdb.benefice)}</p>
+                    <div className={`flex items-center gap-1 text-xs font-bold mt-2 ${(statsTdb.varBenefice ?? 0) < 0 ? "text-rose-700" : "text-emerald-700"}`} title="Ventes − coût d'achat des produits vendus par scan − dépenses">
+                      <Variation v={statsTdb.varBenefice} />
                     </div>
                   </div>
                 </div>
@@ -1975,10 +1758,9 @@ export default function BizPilotApp() {
                   </div>
                   <div>
                     <p className="text-xs font-medium text-slate-600">Ventes</p>
-                    <p className="text-2xl font-extrabold text-slate-900 mt-1 tracking-tight">248</p>
-                    <div className="flex items-center gap-1 text-xs font-bold text-emerald-700 mt-2">
-                      <ArrowUp className="w-3.5 h-3.5" />
-                      <span>+6.1%</span>
+                    <p className="text-2xl font-extrabold text-slate-900 mt-1 tracking-tight">{statsTdb.nb}</p>
+                    <div className={`flex items-center gap-1 text-xs font-bold mt-2 ${(statsTdb.varNb ?? 0) < 0 ? "text-rose-700" : "text-emerald-700"}`}>
+                      <Variation v={statsTdb.varNb} />
                     </div>
                   </div>
                 </div>
@@ -2017,6 +1799,7 @@ export default function BizPilotApp() {
                   <div className="flex items-center gap-2.5">
                     <FileBarChart className="w-5 h-5 text-blue-600" />
                     <h3 className="text-base font-bold text-slate-800">Évolution des ventes</h3>
+                    <span className="text-xs text-slate-400">{fmtMontant(courbeTdb.total)}</span>
                   </div>
                   <div className="relative">
                     <button
@@ -2055,13 +1838,7 @@ export default function BizPilotApp() {
                         <stop offset="100%" stopColor="#2563eb" stopOpacity="0.0" />
                       </linearGradient>
                     </defs>
-                    {[
-                      { y: 24, label: "100k" },
-                      { y: 63, label: "75k" },
-                      { y: 102, label: "50k" },
-                      { y: 141, label: "25k" },
-                      { y: 180, label: "0" },
-                    ].map((row) => (
+                    {courbeTdb.graduations.map((row) => (
                       <g key={row.label}>
                         <text x="38" y={row.y + 4} textAnchor="end" className="fill-slate-400 text-[11px]">{row.label}</text>
                         <line x1="55" y1={row.y} x2="585" y2={row.y} stroke="#f1f5f9" strokeWidth="1" />
@@ -2077,9 +1854,9 @@ export default function BizPilotApp() {
                     {currentChartPoints.map((pt, idx) => {
                       const isSelected = idx === hoveredPointIndex;
                       return (
-                        <g key={pt.day} className="cursor-pointer" onMouseEnter={() => setHoveredPointIndex(idx)} onClick={() => setHoveredPointIndex(idx)}>
+                        <g key={idx} className="cursor-pointer" onMouseEnter={() => setHoveredPointIndex(idx)} onClick={() => setHoveredPointIndex(idx)}>
                           <circle cx={pt.x} cy={pt.y} r="14" fill="transparent" />
-                          <circle cx={pt.x} cy={pt.y} r={isSelected ? 6 : 4.5} fill="#1d63ed" stroke="#ffffff" strokeWidth="2.5" />
+                          <circle cx={pt.x} cy={pt.y} r={isSelected ? 6 : currentChartPoints.length > 7 ? 2.5 : 4.5} fill="#1d63ed" stroke="#ffffff" strokeWidth={currentChartPoints.length > 7 ? 1.5 : 2.5} />
                           <text x={pt.x} y="202" textAnchor="middle" className={`text-[11px] ${isSelected ? "fill-blue-600 font-bold" : "fill-slate-500 font-medium"}`}>{pt.day}</text>
                         </g>
                       );
@@ -2100,17 +1877,18 @@ export default function BizPilotApp() {
                   </button>
                 </div>
                 <div className="space-y-4">
-                  {activities.map((act) => {
-                    const Icon = act.icon;
+                  {activitesTdb.length === 0 && <p className="text-sm text-slate-400">Aucune activité pour le moment : vos ventes et mouvements de stock apparaîtront ici.</p>}
+                  {activitesTdb.map((act) => {
+                    const Icon = act.type === "vente" ? ShoppingCart : Box;
                     return (
                       <div key={act.id} className="flex items-center justify-between gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-slate-50 transition">
-                        <div className="flex items-center gap-3.5">
-                          <div className={`w-10 h-10 rounded-full ${act.bgColor} flex items-center justify-center shrink-0`}>
-                            <Icon className={`w-4 h-4 ${act.iconColor}`} />
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className={`w-10 h-10 rounded-full ${act.type === "vente" ? "bg-emerald-50" : "bg-blue-50"} flex items-center justify-center shrink-0`}>
+                            <Icon className={`w-4 h-4 ${act.type === "vente" ? "text-emerald-600" : "text-blue-600"}`} />
                           </div>
-                          <div>
-                            <p className="text-sm font-semibold text-slate-800">{act.title}</p>
-                            <p className="text-xs text-slate-500">{act.subtitle}</p>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-800 truncate">{act.title}</p>
+                            <p className="text-xs text-slate-500 truncate">{act.subtitle}</p>
                           </div>
                         </div>
                         <span className="text-xs text-slate-400 whitespace-nowrap">{act.time}</span>
@@ -2135,69 +1913,64 @@ export default function BizPilotApp() {
                   </button>
                 </div>
                 <div className="space-y-4">
-                  {topProducts.map((prod) => {
-                    const matchedProduct = productsList.find(
-                      (p) =>
-                        p.name.toLowerCase().includes(prod.name.toLowerCase()) ||
-                        prod.name.toLowerCase().includes(p.name.toLowerCase())
-                    );
-                    return (
+                  {topTdb.length === 0 && <p className="text-sm text-slate-400">Aucune vente sur la période « {selectedPeriod} ».</p>}
+                  {topTdb.map((prod) => (
                       <div key={prod.rank} className="flex items-center justify-between gap-4">
                         <div className="flex items-center gap-3 flex-1 min-w-0">
                           <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center shrink-0">{prod.rank}</span>
                           <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0 overflow-hidden">
-                            <ProductThumbnail
-                              type={matchedProduct?.imageType || prod.imageType}
-                              customImageUrl={matchedProduct?.customImageUrl}
-                              alt={prod.name}
-                            />
+                            {prod.imageType || prod.customImageUrl
+                              ? <ProductThumbnail type={(prod.imageType ?? "laptop") as ProductVisualType} customImageUrl={prod.customImageUrl} alt={prod.name} />
+                              : <Box className="w-5 h-5 text-slate-400" />}
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-bold text-slate-800 truncate">{prod.name}</p>
                             <div className="flex items-center gap-2.5 mt-1">
-                              <span className="text-[11px] text-slate-400 whitespace-nowrap">{prod.sales} ventes</span>
+                              <span className="text-[11px] text-slate-400 whitespace-nowrap">{prod.qty} vendu{prod.qty > 1 ? "s" : ""}</span>
                               <div className="w-full max-w-[110px] h-1.5 bg-slate-100 rounded-full overflow-hidden">
                                 <div className="h-full bg-[#1d63ed] rounded-full" style={{ width: `${prod.progress}%` }} />
                               </div>
                             </div>
                           </div>
                         </div>
-                        <span className="text-sm font-bold text-slate-800 whitespace-nowrap">{prod.revenue}</span>
+                        <span className="text-sm font-bold text-slate-800 whitespace-nowrap">{fmtMontant(prod.ca)}</span>
                       </div>
-                    );
-                  })}
+                  ))}
                 </div>
               </div>
 
               <div className="lg:col-span-3 bg-white rounded-2xl p-6 shadow-xs border border-slate-100 flex flex-col justify-between">
-                <h3 className="text-base font-bold text-slate-800 mb-4">Répartition des ventes</h3>
-                <div className="flex items-center justify-between gap-4 my-auto">
-                  <div className="relative w-28 h-28 shrink-0">
-                    <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
-                      <circle cx="50" cy="50" r="38" fill="transparent" stroke="#1d63ed" strokeWidth="12" strokeDasharray="124 239" strokeDashoffset="0" />
-                      <circle cx="50" cy="50" r="38" fill="transparent" stroke="#8b5cf6" strokeWidth="12" strokeDasharray="76 239" strokeDashoffset="-126" />
-                      <circle cx="50" cy="50" r="38" fill="transparent" stroke="#10b981" strokeWidth="12" strokeDasharray="36 239" strokeDashoffset="-204" />
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                      <span className="text-xs font-extrabold text-slate-900 leading-tight">128 450</span>
-                      <span className="text-[10px] font-bold text-slate-600">DH</span>
+                <h3 className="text-base font-bold text-slate-800 mb-4">Répartition par paiement</h3>
+                {repartitionTdb.total === 0 ? (
+                  <p className="text-sm text-slate-400 my-auto">Aucune vente sur la période « {selectedPeriod} ».</p>
+                ) : (
+                  <div className="flex items-center justify-between gap-4 my-auto">
+                    <div className="relative w-28 h-28 shrink-0">
+                      <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+                        {(() => {
+                          const C = 2 * Math.PI * 38; let offset = 0;
+                          return repartitionTdb.parts.map((part, i) => {
+                            const len = (C * part.montant) / repartitionTdb.total;
+                            const el = <circle key={part.label} cx="50" cy="50" r="38" fill="transparent" stroke={["#1d63ed", "#8b5cf6", "#10b981", "#f59e0b"][i % 4]} strokeWidth="12" strokeDasharray={`${len} ${C}`} strokeDashoffset={-offset} />;
+                            offset += len; return el;
+                          });
+                        })()}
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                        <span className="text-xs font-extrabold text-slate-900 leading-tight">{Math.round(repartitionTdb.total).toLocaleString("fr-FR")}</span>
+                        <span className="text-[10px] font-bold text-slate-600">{monnaie}</span>
+                      </div>
+                    </div>
+                    <div className="space-y-3 flex-1">
+                      {repartitionTdb.parts.map((part, i) => (
+                        <div key={part.label} className="flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2"><span className={`w-2.5 h-2.5 rounded-full ${["bg-[#1d63ed]", "bg-[#8b5cf6]", "bg-emerald-500", "bg-amber-500"][i % 4]}`} /><span className="text-slate-600">{part.label}</span></div>
+                          <span className="font-bold text-slate-800">{part.pct}%</span>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                  <div className="space-y-3 flex-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#1d63ed]" /><span className="text-slate-600">Produits</span></div>
-                      <span className="font-bold text-slate-800">52%</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#8b5cf6]" /><span className="text-slate-600">Services</span></div>
-                      <span className="font-bold text-slate-800">32%</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /><span className="text-slate-600">Autres</span></div>
-                      <span className="font-bold text-slate-800">16%</span>
-                    </div>
-                  </div>
-                </div>
+                )}
               </div>
 
               <div className="lg:col-span-4 relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#07193d] via-[#0d2d75] to-[#1a56db] p-6 text-white flex flex-col justify-between shadow-lg">
@@ -2386,23 +2159,23 @@ export default function BizPilotApp() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
               <div className="rounded-2xl bg-gradient-to-br from-[#2b95ff] to-[#005ce6] p-5 text-white shadow-lg shadow-blue-500/20">
-                <p className="text-xs text-blue-100">Ventes du mois</p>
-                <p className="text-2xl font-extrabold mt-1">128 450 DH</p>
-                <p className="text-xs text-cyan-200 mt-2 font-semibold">+12.5% vs mois dernier</p>
+                <p className="text-xs text-blue-100">Ventes du mois (hors annulées)</p>
+                <p className="text-2xl font-extrabold mt-1">{fmtMontant(ventesCartes.ca)}</p>
+                <p className="text-xs text-cyan-200 mt-2 font-semibold">{ventesCartes.varCa === null ? "Premier mois" : `${fmtVar(ventesCartes.varCa)} vs mois dernier`}</p>
               </div>
               <div className="rounded-2xl bg-gradient-to-br from-[#c3f5e4] to-[#a9eed7] p-5 text-slate-800">
                 <p className="text-xs text-slate-600">Panier moyen</p>
-                <p className="text-2xl font-extrabold text-slate-900 mt-1">518 DH</p>
-                <p className="text-xs text-emerald-700 mt-2 font-bold">+4.2%</p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-1">{fmtMontant(ventesCartes.panier)}</p>
+                <p className={`text-xs mt-2 font-bold ${(ventesCartes.varPanier ?? 0) < 0 ? "text-rose-700" : "text-emerald-700"}`}>{fmtVar(ventesCartes.varPanier)}</p>
               </div>
               <div className="rounded-2xl bg-gradient-to-br from-[#d9e0ff] to-[#c8d3fe] p-5 text-slate-800">
-                <p className="text-xs text-slate-600">Commandes validées</p>
-                <p className="text-2xl font-extrabold text-slate-900 mt-1">248</p>
-                <p className="text-xs text-emerald-700 mt-2 font-bold">+8.1%</p>
+                <p className="text-xs text-slate-600">Ventes payées ce mois</p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-1">{ventesCartes.payees}</p>
+                <p className={`text-xs mt-2 font-bold ${(ventesCartes.varPayees ?? 0) < 0 ? "text-rose-700" : "text-emerald-700"}`}>{fmtVar(ventesCartes.varPayees)}</p>
               </div>
               <div className="rounded-2xl bg-gradient-to-br from-[#ffdfc8] to-[#ffd2b3] p-5 text-slate-800">
-                <p className="text-xs text-slate-600">En attente de paiement</p>
-                <p className="text-2xl font-extrabold text-slate-900 mt-1">14 200 DH</p>
+                <p className="text-xs text-slate-600">En attente de paiement ({ventesCartes.nbAttente})</p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-1">{fmtMontant(ventesCartes.attente)}</p>
                 <button onClick={() => setStatusFilter("En attente")} className="mt-2 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/80 text-xs font-semibold text-orange-700">
                   <span>Filtrer les impayés</span>
                   <ArrowRight className="w-3 h-3" />
@@ -4255,7 +4028,7 @@ export default function BizPilotApp() {
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200">
-                  {(["Ce mois", "Trimestre", "Année 2026"] as const).map((p) => (
+                  {(["Ce mois", "Trimestre", "Cette année"] as const).map((p) => (
                     <button
                       key={p}
                       onClick={() => setReportPeriod(p)}
@@ -4266,14 +4039,14 @@ export default function BizPilotApp() {
                   ))}
                 </div>
                 <button
-                  onClick={() => triggerToast(`Export Excel (${reportPeriod}) généré !`)}
+                  onClick={() => void exporterRapport("excel")}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
                 >
                   <FileSpreadsheet className="w-4 h-4" />
                   <span>Excel</span>
                 </button>
                 <button
-                  onClick={() => triggerToast(`Rapport complet PDF (${reportPeriod}) téléchargé !`)}
+                  onClick={() => void exporterRapport("pdf")}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
                 >
                   <Download className="w-4 h-4" />
@@ -4285,18 +4058,18 @@ export default function BizPilotApp() {
             {/* 6 indicateurs synthétiques */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {[
-                { label: "Ventes cumulées", val: reportPeriod === "Ce mois" ? "128 450 DH" : reportPeriod === "Trimestre" ? "384 900 DH" : "1 420 500 DH", diff: "+12.5%", color: "text-blue-600" },
-                { label: "Achats fournisseurs", val: reportPeriod === "Ce mois" ? "64 550 DH" : reportPeriod === "Trimestre" ? "192 300 DH" : "710 000 DH", diff: "+4.1%", color: "text-slate-800" },
-                { label: "Dépenses & Charges", val: reportPeriod === "Ce mois" ? "40 430 DH" : reportPeriod === "Trimestre" ? "118 400 DH" : "445 000 DH", diff: "-2.3%", color: "text-rose-600" },
-                { label: "Bénéfice Net", val: reportPeriod === "Ce mois" ? "32 800 DH" : reportPeriod === "Trimestre" ? "98 200 DH" : "365 500 DH", diff: "+18.7%", color: "text-emerald-600" },
-                { label: "Valeur du Stock", val: "148 530 DH", diff: "37 unités", color: "text-indigo-600" },
-                { label: "Créances Clients", val: "20 300 DH", diff: "2 factures", color: "text-amber-600" },
+                { label: "Ventes", val: fmtMontant(rapportData.ventes), diff: fmtVar(rapportData.varVentes), color: "text-blue-600", neg: (rapportData.varVentes ?? 0) < 0 },
+                { label: "Achats fournisseurs", val: fmtMontant(rapportData.achats), diff: fmtVar(rapportData.varAchats), color: "text-slate-800", neg: false },
+                { label: "Dépenses et charges", val: fmtMontant(rapportData.depenses), diff: fmtVar(rapportData.varDepenses), color: "text-rose-600", neg: false },
+                { label: "Bénéfice net", val: fmtMontant(rapportData.benefice), diff: fmtVar(rapportData.varBenefice), color: rapportData.benefice < 0 ? "text-rose-600" : "text-emerald-600", neg: (rapportData.varBenefice ?? 0) < 0 },
+                { label: "Valeur du stock (prix d'achat)", val: fmtMontant(rapportData.stockValeur), diff: `${rapportData.stockUnites} unités`, color: "text-indigo-600", neg: false },
+                { label: "Créances clients", val: fmtMontant(rapportData.creances), diff: `${rapportData.nbCreances} vente(s) en attente`, color: "text-amber-600", neg: false },
               ].map((kpi) => (
                 <div key={kpi.label} className="bg-white rounded-2xl p-5 shadow-xs border border-slate-100">
                   <p className="text-xs font-semibold text-slate-400">{kpi.label}</p>
                   <div className="flex items-baseline justify-between mt-2">
                     <p className={`text-2xl font-extrabold ${kpi.color}`}>{kpi.val}</p>
-                    <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">{kpi.diff}</span>
+                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${kpi.neg ? "text-rose-600 bg-rose-50" : "text-slate-600 bg-slate-100"}`}>{kpi.diff}</span>
                   </div>
                 </div>
               ))}
@@ -4307,18 +4080,15 @@ export default function BizPilotApp() {
               <div className="bg-white rounded-2xl p-6 shadow-xs border border-slate-100">
                 <h3 className="text-base font-bold text-slate-800 mb-4">Produits les plus rentables (Marge nette)</h3>
                 <div className="space-y-4 text-xs">
-                  {[
-                    { name: "Laptop Dell Inspiron 15", marginUnit: "1 400 DH / u.", totalMargin: "34 300 DH", pct: 85 },
-                    { name: "iPhone 15 128Go Noir", marginUnit: "1 600 DH / u.", totalMargin: "28 800 DH", pct: 72 },
-                    { name: 'Écran 27" 4K UHD', marginUnit: "750 DH / u.", totalMargin: "14 250 DH", pct: 48 },
-                  ].map((item) => (
+                  {rapportData.topMarges.length === 0 && <p className="text-slate-400">Pas encore de vente avec un prix d&apos;achat connu sur cette période. Les ventes par scan et les ventes dont le libellé est exactement le nom d&apos;un produit sont comptées.</p>}
+                  {rapportData.topMarges.map((item) => (
                     <div key={item.name}>
-                      <div className="flex justify-between mb-1">
-                        <span className="font-bold text-slate-800">{item.name} <span className="text-slate-400 font-normal">({item.marginUnit})</span></span>
-                        <span className="font-extrabold text-emerald-600">+{item.totalMargin}</span>
+                      <div className="flex justify-between gap-3 mb-1">
+                        <span className="font-bold text-slate-800">{item.name} <span className="text-slate-400 font-normal">({item.qty} vendu{item.qty > 1 ? "s" : ""}, {fmtMontant(item.unitaire)} / u.)</span></span>
+                        <span className={`font-extrabold whitespace-nowrap ${item.marge < 0 ? "text-rose-600" : "text-emerald-600"}`}>{item.marge >= 0 ? "+" : ""}{fmtMontant(item.marge)}</span>
                       </div>
                       <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${item.pct}%` }} />
+                        <div className={`h-full rounded-full ${item.marge < 0 ? "bg-rose-500" : "bg-emerald-500"}`} style={{ width: `${item.pct}%` }} />
                       </div>
                     </div>
                   ))}
@@ -4328,14 +4098,19 @@ export default function BizPilotApp() {
               <div className="bg-white rounded-2xl p-6 shadow-xs border border-slate-100">
                 <h3 className="text-base font-bold text-slate-800 mb-4">Meilleures périodes commerciales</h3>
                 <div className="space-y-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 flex justify-between items-center">
-                    <div><p className="font-bold text-blue-900">Vendredi & Samedi</p><p className="text-slate-500">44% du volume hebdomadaire</p></div>
-                    <span className="font-extrabold text-blue-600 text-sm">150 650 DH</span>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex justify-between items-center">
-                    <div><p className="font-bold text-slate-800">Créneau 14h00 – 18h30</p><p className="text-slate-500">Pic d&apos;activité boutique & commandes B2B</p></div>
-                    <span className="font-extrabold text-slate-800 text-sm">62% des ventes</span>
-                  </div>
+                  {!rapportData.meilleurJour && <p className="text-slate-400">Pas encore de vente sur cette période.</p>}
+                  {rapportData.meilleurJour && (
+                    <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 flex justify-between items-center gap-3">
+                      <div><p className="font-bold text-blue-900">Meilleur jour : {rapportData.meilleurJour.nom}</p><p className="text-slate-500">{rapportData.meilleurJour.part}% du chiffre d&apos;affaires de la période</p></div>
+                      <span className="font-extrabold text-blue-600 text-sm whitespace-nowrap">{fmtMontant(rapportData.meilleurJour.montant)}</span>
+                    </div>
+                  )}
+                  {rapportData.meilleurCreneau && (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex justify-between items-center gap-3">
+                      <div><p className="font-bold text-slate-800">Créneau le plus actif : {rapportData.meilleurCreneau.nom}</p><p className="text-slate-500">Selon l&apos;heure enregistrée de chaque vente</p></div>
+                      <span className="font-extrabold text-slate-800 text-sm whitespace-nowrap">{rapportData.meilleurCreneau.part}% des ventes</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
