@@ -2,19 +2,29 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from datetime import date
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import osm
 from .pricing import analyser_prix
 from .retention import analyser_retention
-from .supa import Supa
+from .supa import SUPABASE_ANON_KEY, SUPABASE_URL, Supa
 
 app = FastAPI(title="BizPilot IA", version="1.0.0")
+log = logging.getLogger("bizpilot-ia")
+
+
+@app.exception_handler(httpx.HTTPError)
+async def supabase_injoignable(_: Request, exc: httpx.HTTPError):
+    log.exception("Appel Supabase en échec")
+    return JSONResponse(status_code=502, content={"detail": f"Supabase injoignable depuis le serveur IA ({type(exc).__name__})."})
 
 origins = [o.strip() for o in os.getenv(
     "CORS_ORIGINS", "https://bizpilot-intelligence.netlify.app,http://localhost:3000,http://localhost:3001").split(",") if o.strip()]
@@ -41,6 +51,19 @@ async def session(authorization: str = Header(default="")):
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "BizPilot IA"}
+
+
+@app.get("/health/supabase")
+async def health_supabase():
+    """Diagnostic : le serveur IA joint-il Supabase avec sa configuration ?"""
+    out = {"url_configuree": bool(SUPABASE_URL), "cle_configuree": bool(SUPABASE_ANON_KEY)}
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.get(f"{SUPABASE_URL}/auth/v1/health", headers={"apikey": SUPABASE_ANON_KEY})
+        out["supabase"] = r.status_code
+    except httpx.HTTPError as e:
+        out["supabase"] = f"erreur {type(e).__name__}"
+    return out
 
 
 class OsmRequest(BaseModel):
