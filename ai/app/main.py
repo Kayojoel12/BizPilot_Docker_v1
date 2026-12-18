@@ -21,6 +21,12 @@ app = FastAPI(title="BizPilot IA", version="1.0.0")
 log = logging.getLogger("bizpilot-ia")
 
 
+@app.exception_handler(Exception)
+async def erreur_interne(_: Request, exc: Exception):
+    log.exception("Erreur interne")
+    return JSONResponse(status_code=500, content={"detail": f"Erreur interne du serveur IA ({type(exc).__name__})."})
+
+
 @app.exception_handler(httpx.HTTPError)
 async def supabase_injoignable(_: Request, exc: httpx.HTTPError):
     log.exception("Appel Supabase en échec")
@@ -56,12 +62,17 @@ def health():
 @app.get("/health/supabase")
 async def health_supabase():
     """Diagnostic : le serveur IA joint-il Supabase avec sa configuration ?"""
-    out = {"url_configuree": bool(SUPABASE_URL), "cle_configuree": bool(SUPABASE_ANON_KEY)}
+    out = {
+        "url_configuree": SUPABASE_URL.startswith("https://"),
+        "cle_configuree": bool(SUPABASE_ANON_KEY),
+        "cle_longueur": len(SUPABASE_ANON_KEY),
+        "cle_caracteres_valides": SUPABASE_ANON_KEY.isascii() and SUPABASE_ANON_KEY.isprintable(),
+    }
     try:
         async with httpx.AsyncClient(timeout=15) as c:
             r = await c.get(f"{SUPABASE_URL}/auth/v1/health", headers={"apikey": SUPABASE_ANON_KEY})
         out["supabase"] = r.status_code
-    except httpx.HTTPError as e:
+    except Exception as e:  # diagnostic : ne jamais planter
         out["supabase"] = f"erreur {type(e).__name__}"
     return out
 

@@ -7,8 +7,9 @@ import os
 import httpx
 from fastapi import HTTPException
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
+# strip() : une valeur collée dans Render peut garder un retour à la ligne ou des espaces
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_ANON_KEY = "".join(os.getenv("SUPABASE_ANON_KEY", "").split())
 
 
 class Supa:
