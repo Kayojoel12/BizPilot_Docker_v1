@@ -16,3 +16,7 @@ backups/
 supabase/.temp/
 out/
 .netlify/
+
+# Fichiers de build et brouillons locaux
+*.tsbuildinfo
+tables_*.txt

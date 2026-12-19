@@ -1,0 +1,18 @@
+# Render : serveur BizPilot IA (dossier ai/). Render › New › Blueprint › ce dépôt.
+services:
+  - type: web
+    name: bizpilot-ia
+    runtime: docker
+    rootDir: ai
+    dockerfilePath: ./Dockerfile
+    plan: free            # passer à "starter" (~7 $/mois) pour qu'il ne s'endorme pas
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: SUPABASE_URL
+        value: https://yqwrbwkvnqxugkkasccj.supabase.co
+      - key: SUPABASE_ANON_KEY
+        sync: false       # clé publique (publishable) de Supabase, à coller dans Render
+      - key: CORS_ORIGINS
+        value: https://bizpilot-intelligence.netlify.app
