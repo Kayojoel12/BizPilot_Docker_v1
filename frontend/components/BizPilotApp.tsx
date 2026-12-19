@@ -1122,10 +1122,7 @@ export default function BizPilotApp() {
       cloudEmployees.setList(equipe.map((e) => (!e.invite && (!e.permissions || e.permissions.length === 0) ? { ...e, permissions: ROLE_PRESETS[e.role] } : e)));
     }
     if (!ent.demo_initialisee && proprietaire) {
-      // Premier accès : on remplit l'espace avec les données de démonstration de la maquette.
-      cloudCollections.forEach(({ c, initial }, i) => {
-        if (loaded[i].length === 0) c.setList(initial as never[]);
-      });
+      // Premier accès : chaque nouvelle entreprise démarre avec un espace vide, à elle seule.
       await supabase.from("entreprises").update({ demo_initialisee: true }).eq("id", eid);
     }
     setEntrepriseId(eid);
